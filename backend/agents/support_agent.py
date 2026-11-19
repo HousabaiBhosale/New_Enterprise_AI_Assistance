@@ -1,3 +1,4 @@
+import re
 from datetime import datetime
 from langchain_core.messages import HumanMessage, AIMessage, ToolMessage
 from langchain_core.tools import tool
@@ -116,11 +117,44 @@ def query_support_sop(query: str) -> str:
     return "No matching support SOP documentation found."
 
 def process_support_query(state: AgentState):
+    messages = state["messages"]
+
+    # Extract latest user message
+    last_user_query = ""
+    for m in reversed(messages):
+        role = m.get('role', '') if isinstance(m, dict) else getattr(m, 'type', '')
+        if role in ['human', 'user']:
+            last_user_query = (m.get('content', '') if isinstance(m, dict) else getattr(m, 'content', '')).strip()
+            break
+
+    q_low = last_user_query.lower()
+
+    # 1. Direct Ticket status query (e.g. 'What is the status and priority of helpdesk ticket #1?', 'status of ticket 1')
+    if any(k in q_low for k in ['status', 'priority', 'ticket status', 'check ticket']) and 'ticket' in q_low:
+        m_tck = re.search(r'(?:ticket|tck|#)\s*[:=]?\s*(\d+)', q_low)
+        if m_tck:
+            tck_id = int(m_tck.group(1))
+            try:
+                res_str = get_ticket_status.invoke({"ticket_id": tck_id})
+                return {"messages": [AIMessage(content=res_str)]}
+            except Exception:
+                pass
+
+    # 2. Direct Customer tickets query (e.g. 'Show tickets for customer 1002')
+    if any(k in q_low for k in ['tickets', 'ticket history', 'incidents']) and any(k in q_low for k in ['customer', 'client', 'history', 'show', 'list', 'for']):
+        m_cust = re.search(r'(?:customer|client|id|#)\s*[:=]?\s*(\d+)', q_low)
+        if m_cust:
+            cust_id = int(m_cust.group(1))
+            try:
+                res_str = get_customer_tickets.invoke({"customer_id": cust_id})
+                return {"messages": [AIMessage(content=res_str)]}
+            except Exception:
+                pass
+
     llm = ChatGroq(model="qwen/qwen3.8-27b", temperature=0, max_tokens=512)
     tools = [get_ticket_status, get_customer_tickets, create_support_ticket, escalate_ticket_to_human, query_support_sop, generate_pdf_report]
     
     agent = create_react_agent(llm, tools)
-    messages = state["messages"]
     sys_msg = {
         "role": "system",
         "content": (

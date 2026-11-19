@@ -261,21 +261,6 @@ def parse_leave_application(messages):
         if not any(k in full_text for k in ['apply for', 'apply leave', 'take leave', 'request leave']):
             return None
 
-    # Check if user wants to apply for leave or is in an active leave application flow
-    is_apply = any(k in full_text for k in [
-        'apply', 'take leave', 'request leave', 'book leave', 'need leave', 'want leave', 'on leave',
-        'applying for leave', 'vacation leave', 'sick leave', 'medical leave'
-    ])
-    if not is_apply:
-        for m in messages:
-            txt = (m.get('content', '') if isinstance(m, dict) else getattr(m, 'content', '')).lower()
-            if 'employee id' in txt or 'days of leave' in txt or 'reason for your leave' in txt:
-                is_apply = True
-                break
-
-    if not is_apply:
-        return None
-
     # Get the latest user message
     last_user_text = ''
     for m in reversed(messages):
@@ -284,13 +269,60 @@ def parse_leave_application(messages):
             last_user_text = (m.get('content', '') if isinstance(m, dict) else getattr(m, 'content', '')).strip()
             break
 
+    last_user_lower = last_user_text.lower()
+
+    # If the user's latest query is requesting a report, history, balance, or policy, NOT applying for a leave:
+    if any(k in last_user_lower for k in ['report', 'reports', 'pdf', 'history', 'balance', 'policy', 'download']):
+        return None
+
+    # Find if any previous assistant message finalized a leave in this session
+    last_finalized_idx = -1
+    for idx, m in enumerate(messages):
+        role = m.get('role', '') if isinstance(m, dict) else getattr(m, 'type', '')
+        if role in ['assistant', 'ai', 'agent']:
+            txt = (m.get('content', '') if isinstance(m, dict) else getattr(m, 'content', ''))
+            if "has been approved successfully" in txt or "has been submitted and recorded" in txt:
+                last_finalized_idx = idx
+
+    # If a leave was previously finalized, only treat this as a leave application if the user explicitly starts a new application
+    if last_finalized_idx >= 0:
+        has_apply_intent = any(w in last_user_lower for w in ['apply', 'request', 'book', 'take', 'need', 'want'])
+        has_leave_mention = any(w in last_user_lower for w in ['leave', 'vacation', 'day off', 'days off', 'time off', 'holiday', 'day'])
+        if not (has_apply_intent and has_leave_mention):
+            return None
+        active_messages = messages[last_finalized_idx + 1:]
+    else:
+        active_messages = messages
+
+    active_user_texts = []
+    for m in active_messages:
+        role = m.get('role', '') if isinstance(m, dict) else getattr(m, 'type', '')
+        if role in ['human', 'user']:
+            active_user_texts.append(m.get('content', '') if isinstance(m, dict) else getattr(m, 'content', ''))
+    active_full_text = ' '.join(active_user_texts).lower()
+
+    # Check if user wants to apply for leave or is in an active leave application flow
+    is_apply = any(k in active_full_text for k in [
+        'apply', 'take leave', 'request leave', 'book leave', 'need leave', 'want leave', 'on leave',
+        'applying for leave', 'vacation leave', 'sick leave', 'medical leave', 'day leave', 'days leave', 'day of leave'
+    ])
+    if not is_apply:
+        for m in active_messages:
+            txt = (m.get('content', '') if isinstance(m, dict) else getattr(m, 'content', '')).lower()
+            if 'employee id' in txt or 'days of leave' in txt or 'reason for your leave' in txt:
+                is_apply = True
+                break
+
+    if not is_apply:
+        return None
+
     emp_id = None
     days = None
 
-    # Turn-by-turn conversational analysis
-    for i in range(len(messages) - 1):
-        curr_msg = messages[i]
-        next_msg = messages[i+1]
+    # Turn-by-turn conversational analysis on active messages
+    for i in range(len(active_messages) - 1):
+        curr_msg = active_messages[i]
+        next_msg = active_messages[i+1]
         curr_text = (curr_msg.get('content', '') if isinstance(curr_msg, dict) else getattr(curr_msg, 'content', '')).lower()
         next_text = (next_msg.get('content', '') if isinstance(next_msg, dict) else getattr(next_msg, 'content', '')).strip()
         
@@ -305,8 +337,11 @@ def parse_leave_application(messages):
             if m_num:
                 days = int(m_num.group(1))
 
-    # Also extract explicit patterns across all messages
-    for m in messages:
+    # Extract explicit patterns across active USER messages only (never assistant responses!)
+    for m in active_messages:
+        role = m.get('role', '') if isinstance(m, dict) else getattr(m, 'type', '')
+        if role not in ['human', 'user']:
+            continue
         txt = (m.get('content', '') if isinstance(m, dict) else getattr(m, 'content', '')).lower()
         m_e = re.findall(r'(?:employee|emp)\s*(?:id)?\s*[#:=]?\s*(\d+)', txt)
         if m_e:
@@ -315,9 +350,21 @@ def parse_leave_application(messages):
         if m_d:
             days = int(m_d[-1])
 
+    # If emp_id was not explicitly in the new message, look back in prior messages in the conversation
+    if emp_id is None:
+        for m in reversed(messages):
+            role = m.get('role', '') if isinstance(m, dict) else getattr(m, 'type', '')
+            if role not in ['human', 'user']:
+                continue
+            txt = (m.get('content', '') if isinstance(m, dict) else getattr(m, 'content', '')).lower()
+            m_e = re.findall(r'(?:employee|emp)\s*(?:id)?\s*[#:=]?\s*(\d+)', txt)
+            if m_e:
+                emp_id = int(m_e[-1])
+                break
+
     # Check standalone number in last message if still missing
     if emp_id is None and re.fullmatch(r'\d+', last_user_text):
-        for m in reversed(messages[:-1]):
+        for m in reversed(active_messages[:-1]):
             c = (m.get('content', '') if isinstance(m, dict) else getattr(m, 'content', '')).lower()
             if 'employee id' in c or 'your id' in c:
                 emp_id = int(last_user_text)
@@ -332,11 +379,11 @@ def parse_leave_application(messages):
         'maternity', 'paternity', 'bereavement', 'rest', 'burnout'
     ]
     for rk in reason_keywords:
-        if rk in full_text:
+        if rk in active_full_text:
             reason = 'Sick leave' if rk in ['sick', 'seak', 'seek', 'medical', 'fever', 'illness', 'doctor', 'hospital'] else rk.capitalize()
             break
 
-    m_reas = re.search(r'reason\s*(?:is|:)?\s*([a-zA-Z\s]{3,30})', full_text)
+    m_reas = re.search(r'reason\s*(?:is|:)?\s*([a-zA-Z\s]{3,30})', active_full_text)
     if m_reas and not reason:
         reason = m_reas.group(1).strip().capitalize()
 
@@ -402,17 +449,30 @@ def process_hr_query(state: AgentState):
 
     q_low = last_user_query.lower()
 
-    # 1. Direct Leave Report generation (e.g. 'Generate a PDF leave report for employee 2', 'give me the reports of the applied leave for employee id 1')
-    if any(k in q_low for k in ['report', 'reports', 'pdf']) and any(k in q_low for k in ['generate', 'give me', 'create', 'download', 'applied', 'leave']):
+    # 1. Direct Leave Report generation (e.g. 'Generate a PDF leave report for employee 2', 'generate report for this')
+    if any(k in q_low for k in ['report', 'reports', 'pdf']) and any(k in q_low for k in ['generate', 'give me', 'create', 'download', 'applied', 'leave', 'for this', 'show', 'get']):
         m_id = re.search(r'(?:employee|emp|id|#)\s*[:=]?\s*(\d+)', q_low)
-        if m_id:
-            emp_id = int(m_id.group(1))
-            try:
-                hist_str = get_leave_history.invoke({"employee_id": emp_id})
-                rep_str = generate_employee_leave_report.invoke({"employee_id": emp_id})
-                return {"messages": [AIMessage(content=f"{hist_str}\n\n{rep_str}")]}
-            except Exception:
-                pass
+        emp_id = int(m_id.group(1)) if m_id else None
+
+        # If not explicitly in this query, search in prior conversation messages
+        if emp_id is None:
+            for m in reversed(messages):
+                txt = (m.get('content', '') if isinstance(m, dict) else getattr(m, 'content', '')).lower()
+                m_hist = re.search(r'(?:employee|emp)\s*(?:id)?\s*[#:=]?\s*(\d+)', txt)
+                if m_hist:
+                    emp_id = int(m_hist.group(1))
+                    break
+
+        # Fallback to state user_id
+        if emp_id is None:
+            emp_id = state.get("user_id", 1)
+
+        try:
+            hist_str = get_leave_history.invoke({"employee_id": emp_id})
+            rep_str = generate_employee_leave_report.invoke({"employee_id": emp_id})
+            return {"messages": [AIMessage(content=f"{hist_str}\n\n{rep_str}")]}
+        except Exception:
+            pass
 
     # 2. Direct Leave balance query (e.g. 'Check leave balance for employee 1')
     if any(k in q_low for k in ['balance', 'how many days']) and 'leave' in q_low:

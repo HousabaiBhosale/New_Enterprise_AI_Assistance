@@ -1,3 +1,5 @@
+import os
+import re
 from datetime import datetime
 from langchain_core.messages import HumanMessage, AIMessage, ToolMessage
 from langchain_core.tools import tool
@@ -115,11 +117,54 @@ def query_sales_playbook(query: str) -> str:
     return "No matching sales playbook guidelines found in the knowledge repository."
 
 def process_sales_query(state: AgentState):
+    messages = state["messages"]
+
+    # Extract latest user message
+    last_user_query = ""
+    for m in reversed(messages):
+        role = m.get('role', '') if isinstance(m, dict) else getattr(m, 'type', '')
+        if role in ['human', 'user']:
+            last_user_query = (m.get('content', '') if isinstance(m, dict) else getattr(m, 'content', '')).strip()
+            break
+
+    q_low = last_user_query.lower()
+
+    # 1. Direct Sales Revenue query (e.g. 'What is our total completed sales revenue?', 'total sales revenue', 'average deal size')
+    if any(k in q_low for k in ['revenue', 'sales total', 'total sales', 'average deal', 'how much sales', 'completed sales', 'deal size', 'completed revenue']):
+        try:
+            db = SessionLocal()
+            try:
+                orders = db.query(models.Order).filter(models.Order.status == "Completed").all()
+                total = sum(order.total_price for order in orders)
+                count = len(orders)
+                avg = total / count if count > 0 else 0
+                log_audit(db, action="SALES_REVENUE_QUERY", resource="SALES_AGENT", details=f"Total: ${total:.2f}")
+                response_text = (
+                    f"Our total sales revenue is **${total:,.2f}**, generated across **{count} completed transactions**, "
+                    f"with an average deal size of **${avg:,.2f}**.\n\n"
+                    f"*(Live metrics aggregated directly from the Enterprise Orders ledger)*"
+                )
+                return {"messages": [AIMessage(content=response_text)]}
+            finally:
+                db.close()
+        except Exception:
+            pass
+
+    # 2. Direct Customer Orders query (e.g. 'Show orders for customer 1005')
+    if any(k in q_low for k in ['order', 'orders', 'purchase', 'purchases', 'spend']) and any(k in q_low for k in ['customer', 'client', 'history', 'show', 'list', 'for', 'past']):
+        m_cust = re.search(r'(?:customer|client|id|#)\s*[:=]?\s*(\d+)', q_low)
+        if m_cust:
+            cust_id = int(m_cust.group(1))
+            try:
+                orders_str = get_customer_orders.invoke({"customer_id": cust_id})
+                return {"messages": [AIMessage(content=orders_str)]}
+            except Exception:
+                pass
+
     llm = ChatGroq(model="qwen/qwen3.8-27b", temperature=0, max_tokens=512)
     tools = [get_sales_revenue, get_customer_orders, create_sales_order, query_sales_playbook, generate_pdf_report, generate_excel_report]
     
     agent = create_react_agent(llm, tools)
-    messages = state["messages"]
     sys_msg = {
         "role": "system",
         "content": (
