@@ -1,4 +1,4 @@
-import { Users, CreditCard, MessageSquare, Briefcase, TrendingUp } from 'lucide-react';
+import { Users, CreditCard, MessageSquare, Briefcase } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
 
 export default function StatsGrid() {

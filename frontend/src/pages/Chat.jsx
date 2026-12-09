@@ -127,39 +127,52 @@ function ChatInterface() {
                     category: '🌴 Leave & Time Off',
                     prompt: 'I want to apply for leave',
                     desc: 'Interactive step-by-step leave application (asks ID, days & reason one-by-one)',
-                    badge: 'Step-by-Step'
+                    badge: 'Employee Only',
+                    roles: ['employee']
                   },
                   {
                     category: '⚡ Quick Leave Request',
                     prompt: 'Apply leave for 2 days',
-                    desc: 'Apply for short leave with guided slot-filling validation',
-                    badge: 'Auto-Approve'
+                    desc: 'Submit a short leave request for HR Manager approval',
+                    badge: 'Manager Approval',
+                    roles: ['employee']
                   },
                   {
                     category: '👥 Check Leave Balance',
                     prompt: 'Check leave balance for employee 1',
                     desc: 'Inspect current paid leave entitlement from enterprise database',
-                    badge: 'Database Tool'
+                    badge: 'Database Tool',
+                    roles: ['admin', 'hr', 'employee']
+                  },
+                  {
+                    category: '📋 Employee Leave Report',
+                    prompt: 'Generate a PDF leave report for employee 1',
+                    desc: 'Compile leave history and download an official PDF audit report',
+                    badge: 'HR Reporting',
+                    roles: ['admin', 'hr']
                   },
                   {
                     category: '📜 Company Policy Q&A',
                     prompt: 'What is our company remote work policy and annual leave rules?',
                     desc: 'Grounded semantic RAG search over enterprise policy documents',
-                    badge: 'Qdrant RAG'
+                    badge: 'Qdrant RAG',
+                    roles: ['admin', 'hr', 'employee']
                   },
                   {
                     category: '💰 Sales & Revenue',
                     prompt: 'What is our total completed sales revenue?',
                     desc: 'Query real-time sales transactions, average deal size, and win rate',
-                    badge: 'Sales Analytics'
+                    badge: 'Sales Analytics',
+                    roles: ['admin', 'sales']
                   },
                   {
                     category: '🎧 Customer Helpdesk',
                     prompt: 'What is the status and priority of helpdesk ticket #1?',
                     desc: 'Inspect active helpdesk triage incidents and customer SLA status',
-                    badge: 'Helpdesk Triage'
+                    badge: 'Helpdesk Triage',
+                    roles: ['admin', 'support', 'staff', 'employee']
                   }
-                ].map((item, idx) => (
+                ].filter((item) => item.roles.includes(role)).map((item, idx) => (
                   <button
                     key={idx}
                     onClick={() => sendMessage(item.prompt)}

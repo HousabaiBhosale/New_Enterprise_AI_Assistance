@@ -63,7 +63,7 @@ export default function AppRoutes() {
           <Route path="support/*" element={<RoleGuard allowedRoles={['support', 'staff']}><SupportDashboard /></RoleGuard>} />
 
           {/* Operational Modules */}
-          <Route path="approvals" element={<RoleGuard allowedRoles={['admin', 'hr', 'sales', 'support', 'staff']}><Approvals /></RoleGuard>} />
+          <Route path="approvals" element={<RoleGuard allowedRoles={['admin', 'hr', 'support', 'staff']}><Approvals /></RoleGuard>} />
           <Route path="reports" element={<RoleGuard allowedRoles={['admin', 'hr', 'sales']}><Reports /></RoleGuard>} />
           <Route path="documents" element={<Documents />} />
 

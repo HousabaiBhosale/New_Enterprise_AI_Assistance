@@ -235,7 +235,7 @@ export default function HRDashboard() {
           <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.85rem', flexWrap: 'wrap' }}>
             {[
               "Give me the reports of the applied leave for employee id 1",
-              "Apply for 5 days of medical leave for employee 1",
+              "Show leave history for employee 1",
               "Check leave balance for employee 1",
               "What is the remote work allowance policy?",
               "What are our official maternity and paternity leave policies?",
@@ -373,7 +373,7 @@ export default function HRDashboard() {
           {[
             {
               title: "Annual Paid Leave",
-              desc: "Full-time personnel receive 20 days paid leave annually. Auto-approved for 1-3 days.",
+              desc: "Full-time personnel receive 20 days paid leave annually. All leave requests require HR Manager approval.",
               tag: "20 Days / Year",
               image: "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80",
               category: "Leave Policy"
@@ -387,7 +387,7 @@ export default function HRDashboard() {
             },
             {
               title: "Health & Medical Leave",
-              desc: "10 paid sick days per year. Extended medical leave (> 3 days) routes directly to HITL Manager review.",
+              desc: "10 paid sick days per year. All medical leave applications route directly to HITL Manager review.",
               tag: "10 Paid Days",
               image: "https://images.unsplash.com/photo-1506126613408-eca07ce68773?auto=format&fit=crop&w=600&q=80",
               category: "Health & Wellness"

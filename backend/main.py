@@ -1,4 +1,5 @@
 import os
+import re
 import shutil
 from datetime import datetime
 from typing import Optional, List
@@ -222,13 +223,88 @@ async def websocket_chat(websocket: WebSocket):
 # -------------------------------------------------------------
 # Human-in-the-Loop (HITL) Approvals
 # -------------------------------------------------------------
+APPROVAL_CATEGORY_BY_ROLE = {
+    "hr": "HR",
+    "support": "Support",
+    "staff": "Support",
+}
+APPROVAL_MANAGER_ROLES = {"admin", *APPROVAL_CATEGORY_BY_ROLE.keys()}
+
+
 class ActionRequest(BaseModel):
     action: str  # approve or reject
     notes: Optional[str] = ""
 
+
+def _require_approval_manager(current_user: models.User) -> str:
+    role = (current_user.role or "").lower()
+    if role not in APPROVAL_MANAGER_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Your role is not authorized to review or approve requests. Authorized manager or System Admin approval is required."
+        )
+    return role
+
+
+def _sync_sales_deal_approval(db: Session, approval: models.ApprovalRequest, approve: bool) -> None:
+    """Update linked Order status when a high-value Sales deal is approved or rejected."""
+    desc = approval.description or ""
+    order_match = re.search(r"Order #(\d+)", desc)
+    if not order_match:
+        return
+
+    order = db.query(models.Order).filter(models.Order.id == int(order_match.group(1))).first()
+    if not order:
+        return
+
+    order.status = "Completed" if approve else "Cancelled"
+
+
+def _sync_hr_leave_approval(db: Session, approval: models.ApprovalRequest, approve: bool) -> None:
+    """Update the linked LeaveRequest status and deduct employee leave balance on approval."""
+    desc = approval.description or ""
+    req_match = re.search(r"Leave Request #(\d+)", desc)
+    if not req_match:
+        return
+
+    leave_req = db.query(models.LeaveRequest).filter(models.LeaveRequest.id == int(req_match.group(1))).first()
+    if not leave_req:
+        return
+
+    if not approve:
+        leave_req.status = "Rejected"
+        return
+
+    days_match = re.search(r"(\d+)\s*Day", approval.impact or "")
+    if days_match:
+        days = int(days_match.group(1))
+    elif leave_req.start_date and leave_req.end_date:
+        days = max(1, (leave_req.end_date - leave_req.start_date).days)
+    else:
+        days = 1
+
+    emp = db.query(models.Employee).filter(models.Employee.id == leave_req.employee_id).first()
+    if emp:
+        if emp.leave_balance < days:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Cannot approve: {emp.name} only has {emp.leave_balance} day(s) remaining for a {days}-day leave request."
+            )
+        emp.leave_balance -= days
+
+    leave_req.status = "Approved"
+
+
 @app.get("/api/approvals")
-def get_approvals(db: Session = Depends(get_db)):
-    approvals = db.query(models.ApprovalRequest).order_by(models.ApprovalRequest.created_at.desc()).all()
+def get_approvals(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    role = _require_approval_manager(current_user)
+    query = db.query(models.ApprovalRequest)
+    if role != "admin":
+        query = query.filter(models.ApprovalRequest.category == APPROVAL_CATEGORY_BY_ROLE[role])
+    approvals = query.order_by(models.ApprovalRequest.created_at.desc()).all()
     return [
         {
             "id": a.id,
@@ -245,43 +321,98 @@ def get_approvals(db: Session = Depends(get_db)):
         for a in approvals
     ]
 
+
 @app.post("/api/approvals/{approval_id}/action")
 def take_approval_action(
     approval_id: int,
     request: ActionRequest,
     db: Session = Depends(get_db),
-    current_user: Optional[models.User] = Depends(get_current_user_optional)
+    current_user: models.User = Depends(get_current_user)
 ):
+    role = _require_approval_manager(current_user)
     approval = db.query(models.ApprovalRequest).filter(models.ApprovalRequest.id == approval_id).first()
     if not approval:
         raise HTTPException(status_code=404, detail="Approval request not found")
 
-    has_user = current_user and hasattr(current_user, 'name')
-    reviewer = current_user.name if has_user else "Authorized Manager"
-    if request.action.lower() == "approve":
+    if role != "admin" and approval.category != APPROVAL_CATEGORY_BY_ROLE[role]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Role '{role}' is not authorized to review {approval.category} approvals."
+        )
+
+    if approval.status != "Pending":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Approval #{approval.id} has already been {approval.status.lower()}."
+        )
+
+    action_normalized = request.action.strip().lower()
+    if action_normalized not in ("approve", "reject"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid action. Must be 'approve' or 'reject'."
+        )
+
+    reviewer = current_user.name
+    is_approve = action_normalized == "approve"
+
+    if approval.category == "HR":
+        _sync_hr_leave_approval(db, approval, approve=is_approve)
+    elif approval.category == "Sales":
+        _sync_sales_deal_approval(db, approval, approve=is_approve)
+
+    if is_approve:
         approval.status = "Approved"
         approval.reviewed_at = datetime.utcnow()
         approval.reviewer_name = reviewer
-        log_audit(db, action="HITL_APPROVED", resource="HITL_APPROVAL", details=f"Approved #{approval.id} ({approval.title}) by {reviewer}")
+        log_audit(
+            db,
+            action="HITL_APPROVED",
+            resource="HITL_APPROVAL",
+            details=f"Approved #{approval.id} ({approval.title}) by {reviewer}",
+            user_id=current_user.id,
+            user_name=reviewer
+        )
         db.commit()
         return {"status": "success", "message": f"Approval #{approval.id} confirmed and authorized."}
     else:
         approval.status = "Rejected"
         approval.reviewed_at = datetime.utcnow()
         approval.reviewer_name = reviewer
-        log_audit(db, action="HITL_REJECTED", resource="HITL_APPROVAL", details=f"Rejected #{approval.id} ({approval.title}) by {reviewer}")
+        log_audit(
+            db,
+            action="HITL_REJECTED",
+            resource="HITL_APPROVAL",
+            details=f"Rejected #{approval.id} ({approval.title}) by {reviewer}",
+            user_id=current_user.id,
+            user_name=reviewer
+        )
         db.commit()
         return {"status": "success", "message": f"Approval #{approval.id} was rejected."}
+
 
 # Legacy endpoint support
 class ApprovalRequestLegacy(BaseModel):
     action_id: str
     approved: bool
 
+
 @app.post("/api/approve")
-def approve_action(request: ApprovalRequestLegacy, db: Session = Depends(get_db)):
+def approve_action(
+    request: ApprovalRequestLegacy,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    _require_approval_manager(current_user)
     action = "approve" if request.approved else "reject"
-    log_audit(db, action=f"ACTION_{action.upper()}", resource="HITL", details=f"Action ID: {request.action_id}")
+    log_audit(
+        db,
+        action=f"ACTION_{action.upper()}",
+        resource="HITL",
+        details=f"Action ID: {request.action_id}",
+        user_id=current_user.id,
+        user_name=current_user.name
+    )
     return {
         "status": "success" if request.approved else "rejected",
         "message": f"Action {request.action_id} {'approved and executed' if request.approved else 'was rejected'}."
@@ -290,9 +421,25 @@ def approve_action(request: ApprovalRequestLegacy, db: Session = Depends(get_db)
 # -------------------------------------------------------------
 # Knowledge Documents & RAG Management
 # -------------------------------------------------------------
+DOCUMENT_CATEGORIES_BY_ROLE = {
+    "hr": {"hr", "compliance", "general"},
+    "sales": {"sales", "general"},
+    "support": {"support", "general"},
+    "staff": {"support", "general"},
+    "employee": {"hr", "compliance", "general"},
+}
+
 @app.get("/api/documents")
-def list_documents(db: Session = Depends(get_db)):
+def list_documents(
+    db: Session = Depends(get_db),
+    current_user: Optional[models.User] = Depends(get_current_user_optional)
+):
     docs = db.query(models.KnowledgeDocument).order_by(models.KnowledgeDocument.uploaded_at.desc()).all()
+    if current_user and hasattr(current_user, "role"):
+        role = (current_user.role or "").lower()
+        if role != "admin" and role in DOCUMENT_CATEGORIES_BY_ROLE:
+            allowed_cats = DOCUMENT_CATEGORIES_BY_ROLE[role]
+            docs = [d for d in docs if (d.category or "general").lower() in allowed_cats]
     return [
         {
             "id": d.id,
@@ -557,12 +704,36 @@ class GenerateReportRequest(BaseModel):
     report_type: str  # sales, hr, support, system
     file_format: Optional[str] = "pdf"  # pdf, xlsx
 
+REPORT_ALLOWED_ROLES = {"admin", "hr", "sales"}
+
+
+def _classify_report_domain(filename: str) -> str:
+    name = filename.lower()
+    if name.startswith(("hr_", "leave_", "workforce_")):
+        return "hr"
+    if name.startswith(("sales_", "revenue_")):
+        return "sales"
+    if name.startswith(("support_", "ticket_")):
+        return "support"
+    return "admin"
+
+
 @app.get("/api/reports")
-def list_reports():
+def list_reports(current_user: models.User = Depends(get_current_user)):
+    role = (current_user.role or "").lower()
+    if role not in REPORT_ALLOWED_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Your role is not authorized to view departmental reports."
+        )
+
     ensure_reports_dir()
     files = []
     for f in os.listdir(REPORTS_DIR):
         if f.endswith(".pdf") or f.endswith(".xlsx"):
+            domain = _classify_report_domain(f)
+            if role != "admin" and domain != role:
+                continue
             full_path = os.path.join(REPORTS_DIR, f)
             stat = os.stat(full_path)
             size_mb = f"{stat.st_size / (1024 * 1024):.1f} MB" if stat.st_size >= 1024 * 1024 else f"{stat.st_size / 1024:.1f} KB"
@@ -571,6 +742,7 @@ def list_reports():
                 "filename": f,
                 "title": f.replace("_", " ").title().replace(".Pdf", "").replace(".Xlsx", ""),
                 "format": "PDF" if f.endswith(".pdf") else "Excel",
+                "domain": domain,
                 "date": created_date,
                 "size": size_mb,
                 "mtime": stat.st_mtime
@@ -580,10 +752,27 @@ def list_reports():
     return files
 
 @app.post("/api/reports/generate")
-def generate_report(request: GenerateReportRequest, db: Session = Depends(get_db), current_user: Optional[models.User] = Depends(get_current_user_optional)):
+def generate_report(
+    request: GenerateReportRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    role = (current_user.role or "").lower()
+    if role not in REPORT_ALLOWED_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Your role is not authorized to generate departmental reports."
+        )
+    req_type = (request.report_type or "").lower()
+    if role != "admin" and req_type != role:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Role '{role}' is only authorized to generate {role.upper()} reports."
+        )
+
     filename = create_domain_report(request.report_type, request.file_format)
-    user_name = current_user.name if (current_user and hasattr(current_user, 'name')) else "System"
-    log_audit(db, action="REPORT_GENERATED", resource="REPORTING", details=f"Generated {filename}", user_name=user_name)
+    user_name = current_user.name
+    log_audit(db, action="REPORT_GENERATED", resource="REPORTING", details=f"Generated {filename}", user_id=current_user.id, user_name=user_name)
     return {
         "status": "success",
         "filename": filename,
@@ -649,9 +838,10 @@ def get_roles():
 def get_permissions():
     return [
         {"permission": "query_hr_policy", "admin": True, "hr": True, "sales": False, "support": False, "employee": True},
-        {"permission": "apply_leave", "admin": True, "hr": True, "sales": False, "support": False, "employee": True},
+        {"permission": "apply_leave", "admin": False, "hr": False, "sales": False, "support": False, "employee": True},
         {"permission": "approve_leave", "admin": True, "hr": True, "sales": False, "support": False, "employee": False},
-        {"permission": "create_sales_order", "admin": True, "hr": False, "sales": True, "support": False, "employee": False},
+        {"permission": "create_sales_order", "admin": False, "hr": False, "sales": True, "support": False, "employee": False},
+        {"permission": "approve_sales_deal", "admin": True, "hr": False, "sales": False, "support": False, "employee": False},
         {"permission": "view_revenue_reports", "admin": True, "hr": False, "sales": True, "support": False, "employee": False},
         {"permission": "triage_support_tickets", "admin": True, "hr": False, "sales": False, "support": True, "employee": False},
         {"permission": "manage_knowledge_docs", "admin": True, "hr": True, "sales": True, "support": True, "employee": False},
@@ -664,7 +854,9 @@ def get_permissions():
 @app.get("/api/hr/stats")
 def get_hr_stats(db: Session = Depends(get_db)):
     active_employees = db.query(models.Employee).filter(models.Employee.is_active == True).count()
-    pending_leaves = db.query(models.LeaveRequest).filter(models.LeaveRequest.status == "Pending").count()
+    pending_leaves = db.query(models.LeaveRequest).filter(
+        models.LeaveRequest.status.in_(["Pending", "Pending Approval"])
+    ).count()
     return {
         "active_employees": active_employees,
         "pending_leaves": pending_leaves,

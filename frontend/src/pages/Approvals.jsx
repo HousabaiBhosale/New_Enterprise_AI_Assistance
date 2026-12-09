@@ -92,7 +92,7 @@ export default function Approvals() {
             Manager Authorization Queue
           </h1>
           <p style={{ color: isLight ? '#475569' : 'var(--text-sub)', fontSize: '0.98rem', lineHeight: 1.6, margin: 0 }}>
-            Supervised authorization for high-impact actions: extended leave requests (&gt; 3 days), high-value commercial orders (&gt; $1,000), and helpdesk customer escalations.
+            Supervised authorization for high-impact actions: employee leave requests, high-value commercial orders (&gt; $1,000), and helpdesk customer escalations.
           </p>
         </div>
 

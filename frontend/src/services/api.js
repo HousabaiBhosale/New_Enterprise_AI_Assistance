@@ -32,7 +32,9 @@ export async function fetchFromAPI(endpoint, options = {}) {
                 if (errData && errData.detail) {
                     errorMsg = errData.detail;
                 }
-            } catch (_) {}
+            } catch {
+                // Ignore json parse error and keep fallback statusText
+            }
             throw new Error(errorMsg);
         }
 

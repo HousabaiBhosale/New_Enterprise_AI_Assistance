@@ -29,9 +29,12 @@ def check_leave_balance(employee_id: int) -> str:
 
 @tool
 def apply_leave_request(employee_id: int, days: int, reason: str) -> str:
-    """Applies for leave on behalf of an employee. If days > 3, triggers Human-in-the-Loop review and stores pending leave record."""
+    """Applies for leave on behalf of an employee. All leave requests require HR Manager (HITL) approval."""
     db = SessionLocal()
     try:
+        if days <= 0:
+            return "Error: Leave duration must be at least 1 day."
+
         emp = db.query(models.Employee).filter(models.Employee.id == employee_id).first()
         if not emp:
             return f"Error: Employee ID {employee_id} does not exist."
@@ -42,52 +45,46 @@ def apply_leave_request(employee_id: int, days: int, reason: str) -> str:
         start_date = datetime.now() + timedelta(days=2)
         end_date = start_date + timedelta(days=days)
 
-        # Human-in-the-loop requirement for extended leaves (> 3 days)
-        if days > 3:
-            approval = models.ApprovalRequest(
-                title=f"Extended Leave Request ({days} days) - {emp.name}",
-                description=f"Reason: {reason}. Duration: {days} days from {start_date.strftime('%Y-%m-%d')}.",
-                category="HR",
-                requested_by_agent="HR Agent",
-                impact=f"{days} Days Leave",
-                confidence=95,
-                status="Pending"
-            )
-            db.add(approval)
-
-            # Record in LeaveRequest ledger as Pending Approval so it is part of leave history
-            req = models.LeaveRequest(
-                employee_id=employee_id,
-                start_date=start_date,
-                end_date=end_date,
-                reason=reason,
-                status="Pending Approval"
-            )
-            db.add(req)
-            db.commit()
-            db.refresh(approval)
-            db.refresh(req)
-            log_audit(db, action="LEAVE_APPROVAL_TRIGGERED", resource="HITL_APPROVAL", details=f"Approval #{approval.id} created for {emp.name} (Request #{req.id})")
-            return (
-                f"Your leave request for {days} days ('{reason}') has been submitted and recorded (Request #{req.id}). "
-                f"Since the duration exceeds 3 days, a Human-in-the-Loop review has been triggered for manager authorization "
-                f"(Approval #{approval.id}). It is now in the pending approvals queue."
-            )
-        
-        # Immediate approval for short leaves (<= 3 days)
-        emp.leave_balance -= days
+        # Record in LeaveRequest ledger as Pending Approval until a manager authorizes it
         req = models.LeaveRequest(
             employee_id=employee_id,
             start_date=start_date,
             end_date=end_date,
             reason=reason,
-            status="Approved"
+            status="Pending Approval"
         )
         db.add(req)
+        db.flush()
+
+        # All leave applications require Human-in-the-Loop manager authorization
+        day_label = "day" if days == 1 else "days"
+        approval = models.ApprovalRequest(
+            title=f"Leave Request ({days} {day_label}) - {emp.name}",
+            description=(
+                f"Leave Request #{req.id} for Employee #{emp.id} ({emp.name}): "
+                f"Reason: {reason}. Duration: {days} {day_label} from {start_date.strftime('%Y-%m-%d')}."
+            ),
+            category="HR",
+            requested_by_agent="HR Agent",
+            impact=f"{days} {'Day' if days == 1 else 'Days'} Leave",
+            confidence=95,
+            status="Pending"
+        )
+        db.add(approval)
         db.commit()
+        db.refresh(approval)
         db.refresh(req)
-        log_audit(db, action="LEAVE_APPROVED_AUTO", resource="HR_AGENT", details=f"Auto-approved {days} days for {emp.name}")
-        return f"Leave request for {days} days ('{reason}') has been approved successfully (Request #{req.id})! New balance: {emp.leave_balance} days remaining."
+        log_audit(
+            db,
+            action="LEAVE_APPROVAL_TRIGGERED",
+            resource="HITL_APPROVAL",
+            details=f"Approval #{approval.id} created for {emp.name} (Request #{req.id}, {days} {day_label})"
+        )
+        return (
+            f"Your leave request for {days} {day_label} ('{reason}') has been submitted and recorded (Request #{req.id}). "
+            f"Manager authorization is required before leave is approved and deducted from your balance "
+            f"(Approval #{approval.id}). It is now in the HR Manager's pending approvals queue."
+        )
     finally:
         db.close()
 
@@ -396,10 +393,18 @@ def parse_leave_application(messages):
 
 def process_hr_query(state: AgentState):
     messages = state["messages"]
+    user_role = (state.get("user_role") or "employee").lower()
 
     # Check sequential leave application flow
     info = parse_leave_application(messages)
     if info and info['is_apply']:
+        if user_role != "employee":
+            return {"messages": [AIMessage(content=(
+                f"⛔ **Action Restricted by Role Separation**\n\n"
+                f"Your role (**{user_role.upper()}**) cannot submit leave applications. "
+                f"Only **Employees** can apply for leave; HR Managers review, approve, or reject submitted requests in **Leave Approvals**."
+            ))]}
+
         emp_id = info['emp_id']
         days = info['days']
         reason = info['reason']
@@ -499,22 +504,34 @@ def process_hr_query(state: AgentState):
     # Standard HR ReAct workflow for policies, complex questions, etc.
     llm = ChatGroq(model="qwen/qwen3.8-27b", temperature=0, max_tokens=700)
     tools = [
-        check_leave_balance, 
-        apply_leave_request, 
-        get_leave_history, 
-        generate_employee_leave_report, 
-        query_hr_policy, 
+        check_leave_balance,
+        get_leave_history,
+        generate_employee_leave_report,
+        query_hr_policy,
         generate_pdf_report
     ]
+    if user_role == "employee":
+        tools.insert(1, apply_leave_request)
     
     agent = create_react_agent(llm, tools)
     
+    leave_apply_rule = (
+        "You can inspect leave balances, apply leave requests, "
+        if user_role == "employee"
+        else "You can inspect leave balances, "
+    )
+    role_boundary_note = (
+        ""
+        if user_role == "employee"
+        else "\nROLE SEPARATION RULE:\n- Only Employees can submit leave applications. If an HR Manager or Admin asks to apply for leave, politely inform them that only employees apply for leave and managers review/approve requests in Leave Approvals.\n"
+    )
     sys_msg = {
         "role": "system",
         "content": (
-            "You are the Enterprise HR Agent. You can inspect leave balances, apply leave requests, "
+            f"You are the Enterprise HR Agent. {leave_apply_rule}"
             "retrieve complete leave history/previously applied leaves, generate official employee leave PDF reports, "
-            "and consult company HR policies.\n\n"
+            "and consult company HR policies.\n"
+            f"{role_boundary_note}\n"
             "LEAVE HISTORY & PREVIOUSLY APPLIED LEAVES INQUIRIES:\n"
             "- When the user asks for previously applied leaves, leave history, leave records, or says 'give me the reports of the applied leave for employee id X' (even with typos like 'app;lied leave', 'aplied', 'past leaves', 'show previous leaves'):\n"
             "  1. Extract the Employee ID (from the current prompt, or from previous turns in the conversation history where an employee ID was mentioned). If Employee ID is completely unknown, ask for it.\n"

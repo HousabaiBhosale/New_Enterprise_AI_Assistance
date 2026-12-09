@@ -26,14 +26,17 @@ support_stats = main.get_support_stats(db=db)
 print("5. Support Stats OK: Unresolved Tickets =", support_stats["unresolved"], flush=True)
 
 # 4. Approvals
-approvals = main.get_approvals(db=db)
+admin_user = db.query(models.User).filter(models.User.role == "admin").first()
+approvals = main.get_approvals(db=db, current_user=admin_user)
 print("6. Approvals OK:", len(approvals), "pending/active approval items", flush=True)
 
-if approvals:
+pending_approvals = [a for a in approvals if a["status"] == "Pending"]
+if pending_approvals:
     action_res = main.take_approval_action(
-        approval_id=approvals[0]["id"],
+        approval_id=pending_approvals[0]["id"],
         request=main.ActionRequest(action="approve", notes="Verified by Administrator"),
-        db=db
+        db=db,
+        current_user=admin_user
     )
     print("7. Human-in-the-Loop Action OK:", action_res["message"], flush=True)
 
@@ -44,7 +47,8 @@ print("8. Documents list OK:", len(docs), "documents in knowledge base", flush=T
 # 6. Reports
 rep_res = main.generate_report(
     request=main.GenerateReportRequest(report_type="sales", file_format="pdf"),
-    db=db
+    db=db,
+    current_user=admin_user
 )
 print("9. Report Generation OK:", rep_res["filename"], flush=True)
 

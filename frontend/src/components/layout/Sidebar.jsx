@@ -43,7 +43,6 @@ export default function Sidebar() {
       return [
         { path: '/sales', label: 'Sales Dashboard', icon: TrendingUp, color: '#10b981' },
         { path: '/chat', label: 'Sales AI Agent', icon: MessageSquare, color: '#34d399' },
-        { path: '/approvals', label: 'Deal Approvals', icon: CheckSquare, color: '#f59e0b' },
         { path: '/reports', label: 'Revenue Reports', icon: BarChart2, color: '#f43f5e' },
         { path: '/documents', label: 'Sales Playbooks', icon: FileText, color: '#14b8a6' },
         { path: '/settings', label: 'Settings', icon: Settings, color: '#94a3b8' },

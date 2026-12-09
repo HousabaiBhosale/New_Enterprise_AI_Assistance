@@ -2,10 +2,11 @@ import { useState, useEffect, useRef } from 'react';
 import { 
   FolderOpen, Search, Upload, Trash2, CheckCircle2, FileText, 
   Database, RefreshCw, Sparkles, Plus, Eye, BookOpen, Layers, 
-  X, Cpu, ArrowRight, ShieldCheck, Zap, HelpCircle, FileCheck
+  X, Cpu, ShieldCheck, Zap, FileCheck
 } from 'lucide-react';
 import { documentService } from '../services/documentService';
 import { useTheme } from '../context/ThemeContext';
+import { useAuth } from '../context/AuthContext';
 
 // Built-in starter templates for realistic corporate knowledge bases
 const KNOWLEDGE_TEMPLATES = [
@@ -97,6 +98,8 @@ const KNOWLEDGE_TEMPLATES = [
 
 export default function Documents() {
   const { isLight } = useTheme();
+  const { user } = useAuth();
+  const role = (user?.role || 'admin').toLowerCase();
   const [documents, setDocuments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -308,7 +311,14 @@ export default function Documents() {
 
   // Metrics summary
   const totalChunks = documents.reduce((acc, d) => acc + (d.chunks || 0), 0);
-  const categoriesList = ['All', 'HR', 'Sales', 'Support', 'Compliance'];
+  const categoriesByRole = {
+    sales: ['All', 'Sales'],
+    hr: ['All', 'HR', 'Compliance'],
+    support: ['All', 'Support'],
+    staff: ['All', 'Support'],
+    employee: ['All', 'HR', 'Compliance'],
+  };
+  const categoriesList = categoriesByRole[role] || ['All', 'HR', 'Sales', 'Support', 'Compliance'];
 
   // Estimate chunks in editor
   const estimatedChunks = Math.max(1, (docContent.split('\n## ').length || 1));

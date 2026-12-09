@@ -54,9 +54,12 @@ def get_customer_orders(customer_id: int) -> str:
 
 @tool
 def create_sales_order(customer_id: int, product_id: int, quantity: int) -> str:
-    """Places a new customer sales order. Orders over $1,000 require Human-in-the-Loop authorization."""
+    """Places a new customer sales order. Orders over $1,000 require Executive/Admin Human-in-the-Loop authorization."""
     db = SessionLocal()
     try:
+        if quantity <= 0:
+            return "Error: Order quantity must be at least 1."
+
         product = db.query(models.Product).filter(models.Product.id == product_id).first()
         if not product:
             return f"Product ID {product_id} not found."
@@ -65,9 +68,22 @@ def create_sales_order(customer_id: int, product_id: int, quantity: int) -> str:
         
         # Human approval trigger for high-value transactions
         if total_price > 1000.0:
+            order = models.Order(
+                customer_id=customer_id,
+                product_id=product_id,
+                quantity=quantity,
+                total_price=total_price,
+                status="Pending Approval"
+            )
+            db.add(order)
+            db.flush()
+
             approval = models.ApprovalRequest(
-                title=f"High-Value Order Authorization: Customer #{customer_id}",
-                description=f"Order for {quantity}x '{product.name}' totalling ${total_price:,.2f} exceeds automatic approval threshold ($1,000).",
+                title=f"High-Value Order Authorization (#{order.id}) - Customer #{customer_id}",
+                description=(
+                    f"Order #{order.id} for {quantity}x '{product.name}' totalling ${total_price:,.2f} "
+                    f"exceeds automatic approval threshold ($1,000)."
+                ),
                 category="Sales",
                 requested_by_agent="Sales Agent",
                 impact=f"${total_price:,.2f}",
@@ -77,8 +93,13 @@ def create_sales_order(customer_id: int, product_id: int, quantity: int) -> str:
             db.add(approval)
             db.commit()
             db.refresh(approval)
-            log_audit(db, action="HIGH_VALUE_ORDER_TRIGGERED", resource="HITL_APPROVAL", details=f"Approval #{approval.id} for ${total_price:.2f}")
-            return f"Order created for {quantity}x {product.name} (${total_price:,.2f}), but requires Sales Director Human-in-the-Loop review (Approval #{approval.id}). Routed to approvals queue."
+            db.refresh(order)
+            log_audit(db, action="HIGH_VALUE_ORDER_TRIGGERED", resource="HITL_APPROVAL", details=f"Approval #{approval.id} created for Order #{order.id} (${total_price:.2f})")
+            return (
+                f"Order #{order.id} created for {quantity}x {product.name} (${total_price:,.2f}), "
+                f"but requires Executive / System Admin Human-in-the-Loop authorization "
+                f"(Approval #{approval.id}). It is now in the Admin Approvals queue."
+            )
 
         order = models.Order(
             customer_id=customer_id,
@@ -118,6 +139,7 @@ def query_sales_playbook(query: str) -> str:
 
 def process_sales_query(state: AgentState):
     messages = state["messages"]
+    user_role = (state.get("user_role") or "sales").lower()
 
     # Extract latest user message
     last_user_query = ""
@@ -128,6 +150,17 @@ def process_sales_query(state: AgentState):
             break
 
     q_low = last_user_query.lower()
+
+    # Enforce role separation: only Sales submits orders; Admin reviews/approves deals
+    if user_role != "sales" and (
+        any(k in q_low for k in ['place order', 'place a new sales order', 'create order', 'create a sales order', 'new order', 'submit order', 'buy '])
+        or ('order' in q_low and any(k in q_low for k in ['place', 'create', 'book', 'submit', 'units']) and not any(k in q_low for k in ['history', 'show', 'list', 'past', 'previous', 'summary', 'report', 'count']))
+    ):
+        return {"messages": [AIMessage(content=(
+            f"⛔ **Action Restricted by Role Separation**\n\n"
+            f"Your role (**{user_role.upper()}**) cannot place new sales orders. "
+            f"Only **Sales** accounts submit orders; **System Administrators** review and approve high-value deals (> $1,000) in **Approvals**."
+        ))]}
 
     # 1. Direct Sales Revenue query (e.g. 'What is our total completed sales revenue?', 'total sales revenue', 'average deal size')
     if any(k in q_low for k in ['revenue', 'sales total', 'total sales', 'average deal', 'how much sales', 'completed sales', 'deal size', 'completed revenue']):
@@ -162,15 +195,28 @@ def process_sales_query(state: AgentState):
                 pass
 
     llm = ChatGroq(model="qwen/qwen3.8-27b", temperature=0, max_tokens=512)
-    tools = [get_sales_revenue, get_customer_orders, create_sales_order, query_sales_playbook, generate_pdf_report, generate_excel_report]
+    tools = [get_sales_revenue, get_customer_orders, query_sales_playbook, generate_pdf_report, generate_excel_report]
+    if user_role == "sales":
+        tools.insert(2, create_sales_order)
     
     agent = create_react_agent(llm, tools)
+    order_rule = (
+        "create new sales orders, "
+        if user_role == "sales"
+        else ""
+    )
+    role_separation_note = (
+        ""
+        if user_role == "sales"
+        else "\nROLE SEPARATION RULE:\n- Only Sales accounts can place new sales orders. If an Admin asks to place a new order, explain that Sales submits orders and Admin approves high-value deals in Approvals.\n"
+    )
     sys_msg = {
         "role": "system",
         "content": (
             "You are the Enterprise Sales Assistant. You can provide revenue metrics, retrieve previous customer order history, "
-            "consult pricing and discount playbooks, create new sales orders, and generate analytical PDF/Excel reports. For orders above $1,000, "
-            "state that human manager authorization is initiated.\n\n"
+            f"consult pricing and discount playbooks, {order_rule}and generate analytical PDF/Excel reports. For orders above $1,000, "
+            "state that Executive / System Admin human authorization is initiated.\n"
+            f"{role_separation_note}\n"
             "ORDER HISTORY & PREVIOUS TRANSACTIONS:\n"
             "- When the user asks for previous orders, order history, purchases, or spend for a customer ID, call 'get_customer_orders' with the customer_id.\n\n"
             "CRITICAL INSTRUCTION — ONE QUESTION AT A TIME:\n"

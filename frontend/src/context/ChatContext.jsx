@@ -31,16 +31,14 @@ export function getDefaultRoleChatConfig(role, userName) {
   if (r === 'hr') {
     return {
       activeAgent: 'HR Sentinel Agent',
-      placeholder: 'Query employee balances, organizational policies, or process leave requests...',
+      placeholder: 'Query employee balances, leave history, policies, or generate HR reports...',
       samplePrompts: [
-        "I want to apply for leave",
-        "Apply leave for 2 days",
         "Check leave balance for employee 1",
-        "Apply for 5 days of medical leave for employee 1",
+        "Show leave history for employee 1",
         "What is our sick leave and medical certificate policy?",
         "Generate a PDF leave report for employee 2"
       ],
-      initialMessage: `Hello **${name}**! I am your **Enterprise HR & People Agent**.\n\nI can help you manage workforce operations:\n- 👥 **Personnel Records**: Inspect employee leave balances and attendance data.\n- 📝 **Leave Applications**: Review, process, and auto-authorize employee leave requests.\n- 📜 **Policy Guidance**: Query official organizational HR guidelines, compliance standards, and benefits.\n- 📊 **Workforce Reporting**: Compile attendance statements and workforce census reports.\n\nHow can I assist your HR workflow today?`,
+      initialMessage: `Hello **${name}**! I am your **Enterprise HR & People Agent**.\n\nI can help you manage workforce operations:\n- 👥 **Personnel Records**: Inspect employee leave balances and attendance data.\n- ✅ **Leave Approvals**: Review and approve or reject employee leave requests in **Leave Approvals**.\n- 📜 **Policy Guidance**: Query official organizational HR guidelines, compliance standards, and benefits.\n- 📊 **Workforce Reporting**: Compile attendance statements and workforce census reports.\n\nHow can I assist your HR workflow today?`,
       workflowSteps: [
         { name: "HR Sentinel Initialized", status: "completed", detail: "LangGraph HR ReAct agent online" },
         { name: "HR Policy Vector Index", status: "completed", detail: "Loaded organizational policies & employee database" }
@@ -59,7 +57,7 @@ export function getDefaultRoleChatConfig(role, userName) {
         "What is our average deal size and order count?",
         "Generate a PDF sales performance report"
       ],
-      initialMessage: `Hello **${name}**! I am your **Enterprise Sales & Commercial AI Copilot**.\n\nI can assist with your pipeline and revenue targets:\n- 💰 **Revenue Analytics**: Real-time sales calculations, completed transactions, and deal metrics.\n- 📈 **Orders & Leads**: Inspect customer order histories, product sales, and transaction logs.\n- 📘 **Sales Playbook**: Consult enterprise discount thresholds, pricing tiers, and contract terms.\n- 📑 **Financial Reports**: Compile executive revenue reports and order summaries.\n\nWhat deal or commercial metric can I analyze for you?`,
+      initialMessage: `Hello **${name}**! I am your **Enterprise Sales & Commercial AI Copilot**.\n\nI can assist with your pipeline and revenue targets:\n- 💰 **Revenue Analytics**: Real-time sales calculations, completed transactions, and deal metrics.\n- 📈 **Orders & Leads**: Inspect customer order histories and submit new orders (orders over $1,000 route to **System Admin** for executive authorization).\n- 📘 **Sales Playbook**: Consult enterprise discount thresholds, pricing tiers, and contract terms.\n- 📑 **Financial Reports**: Compile executive revenue reports and order summaries.\n\nWhat deal or commercial metric can I analyze for you?`,
       workflowSteps: [
         { name: "Sales Copilot Initialized", status: "completed", detail: "LangGraph Sales ReAct workflow ready" },
         { name: "Sales Playbook RAG", status: "completed", detail: "Connected to pricing tiers & order database" }
@@ -91,15 +89,14 @@ export function getDefaultRoleChatConfig(role, userName) {
     activeAgent: 'LangGraph Supervisor (Global)',
     placeholder: 'Coordinate queries across HR, Sales, and Helpdesk agents...',
     samplePrompts: [
-      "I want to apply for leave",
-      "Apply leave for 2 days",
       "Check leave balance for employee 1",
+      "Generate a PDF leave report for employee 1",
       "What is our company remote work policy?",
       "Calculate our total sales revenue and deal win rate",
       "What is the status and priority of helpdesk ticket #1?",
       "Generate an executive sales performance report"
     ],
-    initialMessage: `Hello **${name}**! I am your **Agentic Enterprise AI Supervisor**.\n\nAs a **System Administrator**, you have unrestricted access across all enterprise departments:\n- 👥 **HR & People**: Leave balance checks, policy compliance, workforce statements, and step-by-step leave applications.\n- 📈 **Sales & Revenue**: Financial metrics, order management, pricing playbooks, and revenue reports.\n- 🎧 **Helpdesk**: Helpdesk ticket status, request creation, SOP guidance, and manager escalations.\n- 🔒 **Governance**: Full audit trail inspection and Human-in-the-Loop authorization oversight.\n\nHow can I coordinate your enterprise workflows today?`,
+    initialMessage: `Hello **${name}**! I am your **Agentic Enterprise AI Supervisor**.\n\nAs a **System Administrator**, you have unrestricted access across all enterprise departments:\n- 👥 **HR & People**: Leave balance checks, policy compliance, workforce statements, and leave approval oversight.\n- 📈 **Sales & Revenue**: Financial metrics, order management, pricing playbooks, and revenue reports.\n- 🎧 **Helpdesk**: Helpdesk ticket status, request creation, SOP guidance, and manager escalations.\n- 🔒 **Governance**: Full audit trail inspection and Human-in-the-Loop authorization oversight.\n\nHow can I coordinate your enterprise workflows today?`,
     workflowSteps: [
       { name: "System Ready", status: "completed", detail: "Multi-agent graph initialized with Supervisor node" },
       { name: "Qdrant Vector Store", status: "completed", detail: "Indexed policy, sales playbook, and support SOPs" }

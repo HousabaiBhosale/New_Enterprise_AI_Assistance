@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect } from 'react';
+import { createContext, useContext, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { authService } from '../services/authService';
 
@@ -19,7 +19,7 @@ export function AuthProvider({ children }) {
       const stored = localStorage.getItem('enterprise_auth_user');
       const token = localStorage.getItem('enterprise_auth_token');
       return (stored && token) ? JSON.parse(stored) : null;
-    } catch (_) {
+    } catch {
       return null;
     }
   });

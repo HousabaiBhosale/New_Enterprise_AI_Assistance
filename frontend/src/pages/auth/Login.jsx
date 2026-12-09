@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { 
   Mail, Lock, ArrowRight, Loader2, Sparkles, Users, TrendingUp, 
   HelpCircle, Briefcase, KeyRound, Shield, CheckCircle2, 
-  ChevronLeft, ChevronRight, Pause, Play, Zap, Cpu, Sun, Moon,
+  ChevronLeft, ChevronRight, Pause, Play, Zap, Sun, Moon,
   AlertCircle, Eye, EyeOff, X
 } from 'lucide-react';
 import { useParams, useNavigate } from 'react-router-dom';
@@ -110,7 +110,7 @@ export default function Login() {
   const [email, setEmail] = useState(() => {
     if (roleId) {
       const r = ALL_ROLES.find(item => item.id === roleId.toLowerCase());
-      return r ? r.email : '';
+      return (r && r.id !== 'hr') ? r.email : '';
     }
     return '';
   });
@@ -118,7 +118,7 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [formError, setFormError] = useState('');
   const { login, isLoading } = useAuth();
-  const { theme, setTheme, isLight } = useTheme();
+  const { setTheme, isLight } = useTheme();
 
   // Active Index: Starts at 0 (Employee Self-Service)
   const [activeIndex, setActiveIndex] = useState(0);
@@ -154,7 +154,7 @@ export default function Login() {
       const matched = ALL_ROLES.find(r => r.id === roleId.toLowerCase());
       if (matched) {
         setSelectedRole(matched);
-        setEmail(matched.email);
+        setEmail(matched.id === 'hr' ? '' : matched.email);
         setPassword('');
         setFormError('');
       }
@@ -291,7 +291,6 @@ export default function Login() {
 
     const isCenter = offset === 0;
     const style = getSlotStyle(offset);
-    const Icon = role.icon;
 
     return (
       <motion.div
@@ -334,7 +333,7 @@ export default function Login() {
             setActiveIndex(index);
           } else {
             setSelectedRole(role);
-            setEmail(role.email);
+            setEmail(role.id === 'hr' ? '' : role.email);
             setPassword('');
             setFormError('');
           }
@@ -400,7 +399,7 @@ export default function Login() {
               onClick={(e) => {
                 e.stopPropagation();
                 setSelectedRole(role);
-                setEmail(role.email);
+                setEmail(role.id === 'hr' ? '' : role.email);
                 setPassword('');
                 setFormError('');
               }}
@@ -880,19 +879,25 @@ export default function Login() {
                     </div>
                   </div>
 
-                  {/* Quick Demo Fill Helper */}
-                  <div style={{ padding: '0.8rem 1rem', background: isLight ? 'rgba(241, 245, 249, 0.8)' : 'rgba(255, 255, 255, 0.03)', borderRadius: '12px', border: isLight ? '1px dashed rgba(203, 213, 225, 0.9)' : '1px dashed rgba(255, 255, 255, 0.12)', fontSize: '0.82rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ color: isLight ? '#475569' : '#94a3b8', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                      <KeyRound size={15} color={selectedRole.color} /> Demo: <strong style={{ color: isLight ? '#0f172a' : '#fff' }}>{selectedRole.email}</strong>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => { setEmail(selectedRole.email); setPassword('password123'); setFormError(''); }}
-                      style={{ background: selectedRole.accentBg, border: `1px solid ${selectedRole.color}60`, color: selectedRole.color, borderRadius: '6px', padding: '0.25rem 0.65rem', fontSize: '0.78rem', cursor: 'pointer', fontWeight: 700 }}
-                    >
-                      Auto-fill
-                    </button>
-                  </div>
+                  {/* Quick Demo Fill Helper (Employee only for HR/Employee, never auto-fill HR manager) */}
+                  {(() => {
+                    const autofillEmail = selectedRole.id === 'hr' ? 'employee@enterprise.com' : selectedRole.email;
+                    const autofillLabel = selectedRole.id === 'hr' ? 'Employee Demo' : 'Demo';
+                    return (
+                      <div style={{ padding: '0.8rem 1rem', background: isLight ? 'rgba(241, 245, 249, 0.8)' : 'rgba(255, 255, 255, 0.03)', borderRadius: '12px', border: isLight ? '1px dashed rgba(203, 213, 225, 0.9)' : '1px dashed rgba(255, 255, 255, 0.12)', fontSize: '0.82rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span style={{ color: isLight ? '#475569' : '#94a3b8', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                          <KeyRound size={15} color={selectedRole.color} /> {autofillLabel}: <strong style={{ color: isLight ? '#0f172a' : '#fff' }}>{autofillEmail}</strong>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => { setEmail(autofillEmail); setPassword('password123'); setFormError(''); }}
+                          style={{ background: selectedRole.accentBg, border: `1px solid ${selectedRole.color}60`, color: selectedRole.color, borderRadius: '6px', padding: '0.25rem 0.65rem', fontSize: '0.78rem', cursor: 'pointer', fontWeight: 700 }}
+                        >
+                          Auto-fill
+                        </button>
+                      </div>
+                    );
+                  })()}
 
                   <button
                     type="submit"

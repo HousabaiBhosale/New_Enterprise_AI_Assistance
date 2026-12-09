@@ -1,10 +1,15 @@
 import { useState, useEffect } from 'react';
-import { FileBarChart, Download, FileSpreadsheet, Plus, RefreshCw, CheckCircle, Sparkles, FileText, BarChart3, TrendingUp, Users, ShieldCheck } from 'lucide-react';
+import { FileBarChart, Download, FileSpreadsheet, Plus, RefreshCw, CheckCircle, Sparkles, Users } from 'lucide-react';
 import { reportService } from '../services/reportService';
 import { useTheme } from '../context/ThemeContext';
+import { useAuth } from '../context/AuthContext';
 
 export default function Reports() {
   const { isLight } = useTheme();
+  const { user } = useAuth();
+  const role = (user?.role || '').toLowerCase();
+  const canGenerateSales = role === 'admin' || role === 'sales';
+  const canGenerateHR = role === 'admin' || role === 'hr';
   const [reports, setReports] = useState([]);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
@@ -87,77 +92,87 @@ export default function Reports() {
             <Sparkles size={14} color={isLight ? '#e11d48' : '#fb7185'} /> Executive BI & Export Engine
           </div>
           <h1 style={{ fontSize: '2.2rem', fontWeight: '800', marginBottom: '0.5rem', color: isLight ? '#0f172a' : '#fff', letterSpacing: '-0.5px' }}>
-            Enterprise Reports & Exports
+            {role === 'sales' ? 'Sales Revenue Reports & Exports' : role === 'hr' ? 'HR Workforce Reports & Exports' : 'Enterprise Reports & Exports'}
           </h1>
           <p style={{ color: isLight ? '#475569' : 'var(--text-sub)', fontSize: '0.96rem', lineHeight: 1.6, margin: 0 }}>
-            Automated PDF executive briefings and Excel ledger exports compiled on-demand from validated organizational records.
+            {role === 'sales'
+              ? 'Automated sales performance briefings and Excel revenue ledger exports compiled from live commercial orders.'
+              : role === 'hr'
+              ? 'Automated HR workforce briefings and employee leave audit reports compiled from live HR records.'
+              : 'Automated PDF executive briefings and Excel ledger exports compiled on-demand from validated organizational records.'}
           </p>
         </div>
 
         {/* Generate Actions */}
         <div style={{ position: 'relative', zIndex: 1, display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-          <button
-            onClick={() => handleGenerate('sales', 'pdf')}
-            disabled={generating}
-            style={{ 
-              background: 'linear-gradient(135deg, #e11d48 0%, #f43f5e 100%)', 
-              color: 'white', 
-              border: 'none', 
-              padding: '0.75rem 1.25rem', 
-              borderRadius: 'var(--radius-md)', 
-              display: 'flex', 
-              alignItems: 'center', 
-              gap: '0.5rem', 
-              fontWeight: 700, 
-              cursor: generating ? 'not-allowed' : 'pointer',
-              boxShadow: '0 4px 15px rgba(244, 63, 94, 0.35)'
-            }}
-            className="hover-lift"
-          >
-            {generating ? <RefreshCw size={16} className="animate-spin" /> : <Plus size={16} />} Sales PDF
-          </button>
+          {canGenerateSales && (
+            <>
+              <button
+                onClick={() => handleGenerate('sales', 'pdf')}
+                disabled={generating}
+                style={{ 
+                  background: 'linear-gradient(135deg, #e11d48 0%, #f43f5e 100%)', 
+                  color: 'white', 
+                  border: 'none', 
+                  padding: '0.75rem 1.25rem', 
+                  borderRadius: 'var(--radius-md)', 
+                  display: 'flex', 
+                  alignItems: 'center', 
+                  gap: '0.5rem', 
+                  fontWeight: 700, 
+                  cursor: generating ? 'not-allowed' : 'pointer',
+                  boxShadow: '0 4px 15px rgba(244, 63, 94, 0.35)'
+                }}
+                className="hover-lift"
+              >
+                {generating ? <RefreshCw size={16} className="animate-spin" /> : <Plus size={16} />} Sales PDF
+              </button>
 
-          <button
-            onClick={() => handleGenerate('sales', 'xlsx')}
-            disabled={generating}
-            style={{ 
-              background: 'linear-gradient(135deg, #059669 0%, #10b981 100%)', 
-              color: 'white', 
-              border: 'none', 
-              padding: '0.75rem 1.25rem', 
-              borderRadius: 'var(--radius-md)', 
-              display: 'flex', 
-              alignItems: 'center', 
-              gap: '0.5rem', 
-              fontWeight: 700, 
-              cursor: generating ? 'not-allowed' : 'pointer',
-              boxShadow: '0 4px 15px rgba(16, 185, 129, 0.35)'
-            }}
-            className="hover-lift"
-          >
-            {generating ? <RefreshCw size={16} className="animate-spin" /> : <FileSpreadsheet size={16} />} Sales Excel
-          </button>
+              <button
+                onClick={() => handleGenerate('sales', 'xlsx')}
+                disabled={generating}
+                style={{ 
+                  background: 'linear-gradient(135deg, #059669 0%, #10b981 100%)', 
+                  color: 'white', 
+                  border: 'none', 
+                  padding: '0.75rem 1.25rem', 
+                  borderRadius: 'var(--radius-md)', 
+                  display: 'flex', 
+                  alignItems: 'center', 
+                  gap: '0.5rem', 
+                  fontWeight: 700, 
+                  cursor: generating ? 'not-allowed' : 'pointer',
+                  boxShadow: '0 4px 15px rgba(16, 185, 129, 0.35)'
+                }}
+                className="hover-lift"
+              >
+                {generating ? <RefreshCw size={16} className="animate-spin" /> : <FileSpreadsheet size={16} />} Sales Excel
+              </button>
+            </>
+          )}
 
-          <button
-            onClick={() => handleGenerate('hr', 'pdf')}
-            disabled={generating}
-            style={{ 
-              background: 'linear-gradient(135deg, #7c3aed 0%, #8b5cf6 100%)', 
-              color: 'white', 
-              border: 'none', 
-              padding: '0.75rem 1.25rem', 
-              borderRadius: 'var(--radius-md)', 
-              display: 'flex', 
-              alignItems: 'center', 
-              gap: '0.5rem', 
-              fontWeight: 700, 
-              cursor: generating ? 'not-allowed' : 'pointer',
-              boxShadow: '0 4px 15px rgba(139, 92, 246, 0.35)'
-            }}
-            className="hover-lift"
-          >
-            {generating ? <RefreshCw size={16} className="animate-spin" /> : <Users size={16} />} HR Workforce PDF
-          </button>
+          {canGenerateHR && (
+            <button
+              onClick={() => handleGenerate('hr', 'pdf')}
+              disabled={generating}
+              style={{ 
+                background: 'linear-gradient(135deg, #7c3aed 0%, #8b5cf6 100%)', 
+                color: 'white', 
+                border: 'none', 
+                padding: '0.75rem 1.25rem', 
+                borderRadius: 'var(--radius-md)', 
+                display: 'flex', 
+                alignItems: 'center', 
+                gap: '0.5rem', 
+                fontWeight: 700, 
+                cursor: generating ? 'not-allowed' : 'pointer',
+                boxShadow: '0 4px 15px rgba(139, 92, 246, 0.35)'
+              }}
+              className="hover-lift"
+            >
+              {generating ? <RefreshCw size={16} className="animate-spin" /> : <Users size={16} />} HR Workforce PDF
+            </button>
+          )}
         </div>
       </div>
 
@@ -186,10 +201,10 @@ export default function Reports() {
           <h3 style={{ fontSize: '1.25rem', marginBottom: '0.5rem', color: isLight ? '#0f172a' : '#fff' }}>No Reports Generated Yet</h3>
           <p style={{ color: isLight ? '#64748b' : 'var(--text-sub)', maxWidth: '420px', margin: '0 auto 1.5rem' }}>Click one of the buttons above to generate a new live PDF briefing or Excel summary.</p>
           <button
-            onClick={() => handleGenerate('sales', 'pdf')}
+            onClick={() => handleGenerate(role === 'hr' ? 'hr' : 'sales', 'pdf')}
             style={{ background: '#f43f5e', color: 'white', border: 'none', padding: '0.7rem 1.4rem', borderRadius: 'var(--radius-md)', fontWeight: 600, cursor: 'pointer', boxShadow: '0 4px 15px rgba(244, 63, 94, 0.3)' }}
           >
-            Generate First Sales Report
+            {role === 'hr' ? 'Generate First HR Report' : 'Generate First Sales Report'}
           </button>
         </div>
       ) : (
