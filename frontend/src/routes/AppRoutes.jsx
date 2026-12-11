@@ -10,6 +10,7 @@ import SupportDashboard from '../pages/support/SupportDashboard';
 import Approvals from '../pages/Approvals';
 import Reports from '../pages/Reports';
 import Documents from '../pages/Documents';
+import MyLeaves from '../pages/MyLeaves';
 import AdminDashboard from '../pages/admin/AdminDashboard';
 import AuditLogs from '../pages/admin/AuditLogs';
 import Users from '../pages/admin/Users';
@@ -63,6 +64,7 @@ export default function AppRoutes() {
           <Route path="support/*" element={<RoleGuard allowedRoles={['support', 'staff']}><SupportDashboard /></RoleGuard>} />
 
           {/* Operational Modules */}
+          <Route path="my-leaves/*" element={<RoleGuard allowedRoles={['admin', 'hr', 'employee']}><MyLeaves /></RoleGuard>} />
           <Route path="approvals" element={<RoleGuard allowedRoles={['admin', 'hr', 'support', 'staff']}><Approvals /></RoleGuard>} />
           <Route path="reports" element={<RoleGuard allowedRoles={['admin', 'hr', 'sales']}><Reports /></RoleGuard>} />
           <Route path="documents" element={<Documents />} />

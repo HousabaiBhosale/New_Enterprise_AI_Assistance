@@ -145,6 +145,13 @@ function ChatInterface() {
                     roles: ['admin', 'hr', 'employee']
                   },
                   {
+                    category: '🗂️ Leave History Lookup',
+                    prompt: 'Show leave history for employee 1',
+                    desc: 'View past leave dates, reasons, and HITL approval statuses',
+                    badge: 'HR History',
+                    roles: ['admin', 'hr', 'employee']
+                  },
+                  {
                     category: '📋 Employee Leave Report',
                     prompt: 'Generate a PDF leave report for employee 1',
                     desc: 'Compile leave history and download an official PDF audit report',
@@ -166,11 +173,53 @@ function ChatInterface() {
                     roles: ['admin', 'sales']
                   },
                   {
+                    category: '🧾 Customer Order History',
+                    prompt: 'Show orders for customer 1005',
+                    desc: 'Look up past orders, products purchased, and total spend for a client',
+                    badge: 'Order Ledger',
+                    roles: ['admin', 'sales']
+                  },
+                  {
+                    category: '🛒 New Sales Order (HITL)',
+                    prompt: 'I want to place a new sales order',
+                    desc: 'Step-by-step order creation (orders over $1,000 trigger Admin approval)',
+                    badge: 'Sales Only',
+                    roles: ['sales']
+                  },
+                  {
+                    category: '📘 Sales Discount Playbook',
+                    prompt: 'What discount can we offer without manager approval?',
+                    desc: 'Search pricing tiers, BANT qualification, and commission rules',
+                    badge: 'Qdrant RAG',
+                    roles: ['admin', 'sales']
+                  },
+                  {
                     category: '🎧 Customer Helpdesk',
                     prompt: 'What is the status and priority of helpdesk ticket #1?',
                     desc: 'Inspect active helpdesk triage incidents and customer SLA status',
                     badge: 'Helpdesk Triage',
                     roles: ['admin', 'support', 'staff', 'employee']
+                  },
+                  {
+                    category: '🎫 Create Support Ticket',
+                    prompt: 'I want to create a new helpdesk request',
+                    desc: 'Guided ticket intake asking Customer ID, subject, and issue details',
+                    badge: 'Helpdesk Flow',
+                    roles: ['admin', 'support', 'staff', 'employee']
+                  },
+                  {
+                    category: '🚨 Escalate Critical Ticket',
+                    prompt: 'Escalate ticket #4 to human triage due to critical latency',
+                    desc: 'Mark a ticket Escalated and route to the Manager Approval Queue',
+                    badge: 'HITL Escalation',
+                    roles: ['admin', 'support', 'staff']
+                  },
+                  {
+                    category: '📖 SLA & Refund Policy',
+                    prompt: 'What are our P1 and P2 SLA response times and refund policy?',
+                    desc: 'Retrieve official Support SOP response targets and refund rules',
+                    badge: 'Support RAG',
+                    roles: ['admin', 'support', 'staff']
                   }
                 ].filter((item) => item.roles.includes(role)).map((item, idx) => (
                   <button

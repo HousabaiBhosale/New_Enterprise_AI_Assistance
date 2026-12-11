@@ -1,7 +1,15 @@
 import { User, Bell, Shield, Palette, Save } from 'lucide-react';
 import React from 'react';
+import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 
 export default function Settings() {
+  const { user } = useAuth();
+  const { isLight } = useTheme();
+  const inputBg = isLight ? '#f8fafc' : 'var(--bg-card)';
+  const inputText = isLight ? '#0f172a' : '#ffffff';
+  const roleLabel = (user?.role || 'employee').toUpperCase();
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
       <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -30,25 +38,25 @@ export default function Settings() {
         </div>
 
         {/* Content Area */}
-        <div style={{ background: 'var(--bg-dark)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-lg)', padding: '2rem', display: 'flex', flexDirection: 'column', gap: '2rem' }}>
+        <div style={{ background: isLight ? '#ffffff' : 'var(--bg-dark)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-lg)', padding: '2rem', display: 'flex', flexDirection: 'column', gap: '2rem' }}>
           <div>
             <h2 style={{ fontSize: '1.25rem', marginBottom: '1.5rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '1rem' }}>Personal Information</h2>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem' }}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                 <label style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>Full Name</label>
-                <input type="text" defaultValue="Admin User" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', padding: '0.8rem', borderRadius: 'var(--radius-md)', color: 'white' }} />
+                <input type="text" defaultValue={user?.name || 'Employee User'} key={`name-${user?.id}`} style={{ background: inputBg, border: '1px solid var(--border-color)', padding: '0.8rem', borderRadius: 'var(--radius-md)', color: inputText }} />
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                 <label style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>Email Address</label>
-                <input type="email" defaultValue="admin@resolvex.ai" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', padding: '0.8rem', borderRadius: 'var(--radius-md)', color: 'white' }} />
+                <input type="email" defaultValue={user?.email || 'employee@enterprise.com'} key={`email-${user?.id}`} style={{ background: inputBg, border: '1px solid var(--border-color)', padding: '0.8rem', borderRadius: 'var(--radius-md)', color: inputText }} />
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                 <label style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>Role</label>
-                <input type="text" defaultValue="Super Administrator" disabled style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid var(--border-color)', padding: '0.8rem', borderRadius: 'var(--radius-md)', color: 'var(--text-muted)' }} />
+                <input type="text" value={roleLabel} disabled style={{ background: isLight ? '#f1f5f9' : 'rgba(255,255,255,0.02)', border: '1px solid var(--border-color)', padding: '0.8rem', borderRadius: 'var(--radius-md)', color: 'var(--text-muted)' }} />
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                 <label style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>Department</label>
-                <input type="text" defaultValue="Executive" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', padding: '0.8rem', borderRadius: 'var(--radius-md)', color: 'white' }} />
+                <input type="text" defaultValue={user?.department || 'General'} key={`dept-${user?.id}`} style={{ background: inputBg, border: '1px solid var(--border-color)', padding: '0.8rem', borderRadius: 'var(--radius-md)', color: inputText }} />
               </div>
             </div>
           </div>

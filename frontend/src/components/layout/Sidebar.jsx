@@ -2,7 +2,7 @@ import { Link, useLocation } from 'react-router-dom';
 import {
   Home, MessageSquare, Users, TrendingUp, HelpCircle,
   CheckSquare, BarChart2, FileText, Settings, Shield, Inbox,
-  Zap, Lock, Sparkles
+  Zap, Lock, Sparkles, Calendar
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -60,6 +60,7 @@ export default function Sidebar() {
     // Default employee view
     return [
       { path: '/chat', label: 'My AI Assistant', icon: MessageSquare, color: '#3b82f6' },
+      { path: '/my-leaves', label: 'Applied Leaves', icon: Calendar, color: '#8b5cf6' },
       { path: '/documents', label: 'Company Policies', icon: FileText, color: '#14b8a6' },
       { path: '/settings', label: 'My Settings', icon: Settings, color: '#94a3b8' },
     ];

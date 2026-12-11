@@ -863,6 +863,118 @@ def get_hr_stats(db: Session = Depends(get_db)):
         "compliance_issues": 0
     }
 
+
+def _resolve_employee_for_user(db: Session, current_user: models.User, requested_emp_id: Optional[int] = None) -> Optional[models.Employee]:
+    """Resolve the Employee record associated with the logged-in user (read-only self-service)."""
+    role = (current_user.role or "").lower()
+    if role in ("admin", "hr") and requested_emp_id is not None:
+        return db.query(models.Employee).filter(models.Employee.id == requested_emp_id).first()
+
+    # Match by exact email first
+    emp = db.query(models.Employee).filter(models.Employee.email == current_user.email).first()
+    if emp:
+        return emp
+
+    # Seeded demo employee account (employee@enterprise.com / John Doe) maps to Employee #1
+    if (current_user.email or "").lower() == "employee@enterprise.com":
+        emp = db.query(models.Employee).filter(models.Employee.id == 1).first()
+        if emp:
+            return emp
+
+    # Fallback by matching user_id or first active employee
+    emp = db.query(models.Employee).filter(models.Employee.id == current_user.id).first()
+    return emp or db.query(models.Employee).filter(models.Employee.id == 1).first()
+
+
+@app.get("/api/hr/my-leaves")
+def get_my_leaves(
+    employee_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """Read-only endpoint for employees to view their applied leave requests and statuses (no approval rights)."""
+    emp = _resolve_employee_for_user(db, current_user, employee_id)
+    if not emp:
+        return {
+            "employee": None,
+            "can_approve": False,
+            "leave_requests": []
+        }
+
+    # Collect LeaveRequest IDs explicitly submitted by this user in chat
+    submitted_req_ids = set()
+    user_audit_rows = (
+        db.query(models.AuditLog)
+        .filter(
+            models.AuditLog.action == "EMPLOYEE_LEAVE_SUBMITTED",
+            models.AuditLog.user_id == current_user.id
+        )
+        .all()
+    )
+    for row in user_audit_rows:
+        m = re.search(r"Leave Request #(\d+)", row.details or "")
+        if m:
+            submitted_req_ids.add(int(m.group(1)))
+
+    # Match Employee #1 (demo John Doe) plus user's own ID if they typed their user ID in chat
+    target_emp_ids = {emp.id}
+    if employee_id is None and (current_user.role or "").lower() == "employee":
+        target_emp_ids.add(current_user.id)
+
+    leave_query = db.query(models.LeaveRequest)
+    if submitted_req_ids:
+        leave_query = leave_query.filter(
+            models.LeaveRequest.employee_id.in_(list(target_emp_ids))
+            | models.LeaveRequest.id.in_(list(submitted_req_ids))
+        )
+    else:
+        leave_query = leave_query.filter(models.LeaveRequest.employee_id.in_(list(target_emp_ids)))
+
+    leave_reqs = leave_query.order_by(models.LeaveRequest.id.desc()).all()
+
+    hr_approvals = (
+        db.query(models.ApprovalRequest)
+        .filter(models.ApprovalRequest.category == "HR")
+        .order_by(models.ApprovalRequest.id.desc())
+        .all()
+    )
+
+    # Match LeaveRequest #<id> in ApprovalRequest descriptions for reviewer metadata
+    approval_by_req_id = {}
+    for a in hr_approvals:
+        m = re.search(r"Leave Request #(\d+)", a.description or "")
+        if m:
+            approval_by_req_id[int(m.group(1))] = a
+
+    records = []
+    for req in leave_reqs:
+        days = max(1, (req.end_date - req.start_date).days) if (req.start_date and req.end_date) else 1
+        linked_approval = approval_by_req_id.get(req.id)
+        records.append({
+            "id": req.id,
+            "employee_id": req.employee_id,
+            "start_date": req.start_date.strftime("%b %d, %Y") if req.start_date else "N/A",
+            "end_date": req.end_date.strftime("%b %d, %Y") if req.end_date else "N/A",
+            "days": days,
+            "reason": req.reason,
+            "status": req.status,
+            "approval_id": linked_approval.id if linked_approval else None,
+            "reviewer_name": linked_approval.reviewer_name if linked_approval else None,
+            "reviewed_at": linked_approval.reviewed_at.strftime("%b %d, %Y %H:%M") if (linked_approval and linked_approval.reviewed_at) else None
+        })
+
+    return {
+        "employee": {
+            "id": emp.id,
+            "name": current_user.name if (current_user.email or "").lower() == "employee@enterprise.com" else emp.name,
+            "email": current_user.email if (current_user.email or "").lower() == "employee@enterprise.com" else emp.email,
+            "department": current_user.department or emp.department,
+            "leave_balance": emp.leave_balance
+        },
+        "can_approve": False,
+        "leave_requests": records
+    }
+
 @app.get("/api/sales/stats")
 def get_sales_stats(db: Session = Depends(get_db)):
     orders = db.query(models.Order).all()

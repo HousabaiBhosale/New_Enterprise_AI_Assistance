@@ -15,9 +15,11 @@ export function getDefaultRoleChatConfig(role, userName) {
       samplePrompts: [
         "I want to apply for leave",
         "Apply leave for 2 days",
-        "Check my leave balance",
+        "Check leave balance for employee 1",
+        "Show leave history for employee 1",
         "What is our company remote work policy?",
-        "How many annual leaves do we get?",
+        "How many annual and sick leaves do we get?",
+        "What is our travel expense reimbursement policy?",
         "What is the status of helpdesk ticket #1?"
       ],
       initialMessage: `Hello **${name}**! I am your personal **Employee Self-Service AI Assistant**.\n\nI can assist you with your day-to-day workplace needs:\n- 🌴 **Leave & Time Off**: Check your current leave balance and submit step-by-step leave applications.\n- 📋 **Company Policies**: Instant answers on workplace policies, benefits, remote work rules, and code of conduct.\n- 🎧 **IT Helpdesk**: Check status of your helpdesk tickets or submit assistance requests.\n\nHow can I help you today?`,
@@ -35,8 +37,10 @@ export function getDefaultRoleChatConfig(role, userName) {
       samplePrompts: [
         "Check leave balance for employee 1",
         "Show leave history for employee 1",
+        "Generate a PDF leave report for employee 2",
         "What is our sick leave and medical certificate policy?",
-        "Generate a PDF leave report for employee 2"
+        "What are our maternity, paternity, and remote work rules?",
+        "What is our travel expense per diem and receipt deadline?"
       ],
       initialMessage: `Hello **${name}**! I am your **Enterprise HR & People Agent**.\n\nI can help you manage workforce operations:\n- 👥 **Personnel Records**: Inspect employee leave balances and attendance data.\n- ✅ **Leave Approvals**: Review and approve or reject employee leave requests in **Leave Approvals**.\n- 📜 **Policy Guidance**: Query official organizational HR guidelines, compliance standards, and benefits.\n- 📊 **Workforce Reporting**: Compile attendance statements and workforce census reports.\n\nHow can I assist your HR workflow today?`,
       workflowSteps: [
@@ -52,8 +56,10 @@ export function getDefaultRoleChatConfig(role, userName) {
       placeholder: 'Ask about sales revenue, customer orders, deals, or pricing playbooks...',
       samplePrompts: [
         "What is our total completed sales revenue?",
-        "What discount can we offer for orders over 100 units?",
+        "Show orders for customer 1005",
         "I want to place a new sales order",
+        "What discount can we offer without manager approval?",
+        "Explain our sales commission structure and BANT framework",
         "What is our average deal size and order count?",
         "Generate a PDF sales performance report"
       ],
@@ -71,9 +77,11 @@ export function getDefaultRoleChatConfig(role, userName) {
       placeholder: 'Look up helpdesk status, incident triage, or search support SOPs...',
       samplePrompts: [
         "What is the status and priority of helpdesk ticket #1?",
+        "Show support tickets for customer 1002",
         "I want to create a new helpdesk request",
-        "What are our official SLA response times for Critical helpdesk requests?",
-        "What is our refund and cancellation policy according to SOP?",
+        "Escalate ticket #4 to human triage due to critical latency",
+        "What are our P1 and P2 SLA response and resolution times?",
+        "What is our refund and GDPR account deletion policy?",
         "Generate a customer helpdesk triage report"
       ],
       initialMessage: `Hello **${name}**! I am your **Enterprise Helpdesk & Support Agent**.\n\nI am configured for helpdesk operations and incident resolution:\n- 🎫 **Helpdesk Status**: Look up helpdesk ticket priorities, incident descriptions, and resolution states.\n- ⚡ **Incident Triage**: Classify issues, escalate priority tickets, and update resolution notes.\n- 📖 **Support SOPs**: Search SLA timelines, troubleshooting workflows, and refund policies.\n- 📄 **Resolution Reports**: Generate formal customer incident resolution statements.\n\nWhich customer helpdesk request or SOP would you like to review?`,
@@ -90,10 +98,14 @@ export function getDefaultRoleChatConfig(role, userName) {
     placeholder: 'Coordinate queries across HR, Sales, and Helpdesk agents...',
     samplePrompts: [
       "Check leave balance for employee 1",
+      "Show leave history for employee 1",
       "Generate a PDF leave report for employee 1",
-      "What is our company remote work policy?",
+      "What is our company remote work and sick leave policy?",
       "Calculate our total sales revenue and deal win rate",
+      "Show orders for customer 1005",
+      "What discount requires Regional Sales Director approval?",
       "What is the status and priority of helpdesk ticket #1?",
+      "What are our P1 and P2 SLA response times?",
       "Generate an executive sales performance report"
     ],
     initialMessage: `Hello **${name}**! I am your **Agentic Enterprise AI Supervisor**.\n\nAs a **System Administrator**, you have unrestricted access across all enterprise departments:\n- 👥 **HR & People**: Leave balance checks, policy compliance, workforce statements, and leave approval oversight.\n- 📈 **Sales & Revenue**: Financial metrics, order management, pricing playbooks, and revenue reports.\n- 🎧 **Helpdesk**: Helpdesk ticket status, request creation, SOP guidance, and manager escalations.\n- 🔒 **Governance**: Full audit trail inspection and Human-in-the-Loop authorization oversight.\n\nHow can I coordinate your enterprise workflows today?`,
@@ -157,11 +169,16 @@ export function ChatProvider({ children }) {
         setWorkflowSteps(response.steps);
       }
 
+      const replyText = response.response || 'No response received from agent.';
       setMessages(prev => [...prev, {
         id: Date.now() + 1,
         type: 'agent',
-        text: response.response || 'No response received from agent.'
+        text: replyText
       }]);
+
+      if (/leave request|has been submitted and recorded/i.test(replyText)) {
+        window.dispatchEvent(new CustomEvent('enterprise-leave-updated'));
+      }
     } catch (error) {
       console.error("Chat API error:", error);
       setMessages(prev => [...prev, {

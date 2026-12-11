@@ -255,7 +255,7 @@ def parse_leave_application(messages):
     
     # Check if this is an inquiry about past leaves, report generation, balance, or policy
     if any(k in full_text for k in ['report', 'reports', 'history', 'previous leaves', 'past leaves', 'leave balance', 'remaining balance', 'policy']):
-        if not any(k in full_text for k in ['apply for', 'apply leave', 'take leave', 'request leave']):
+        if not any(k in full_text for k in ['apply for', 'apply leave', 'take leave', 'request leave', 'need leave', 'want leave', 'book leave', 'applying for']):
             return None
 
     # Get the latest user message
@@ -315,11 +315,16 @@ def parse_leave_application(messages):
 
     emp_id = None
     days = None
+    reason = None
 
     # Turn-by-turn conversational analysis on active messages
     for i in range(len(active_messages) - 1):
         curr_msg = active_messages[i]
         next_msg = active_messages[i+1]
+        curr_role = curr_msg.get('role', '') if isinstance(curr_msg, dict) else getattr(curr_msg, 'type', '')
+        next_role = next_msg.get('role', '') if isinstance(next_msg, dict) else getattr(next_msg, 'type', '')
+        if curr_role not in ['assistant', 'ai', 'agent'] or next_role not in ['human', 'user']:
+            continue
         curr_text = (curr_msg.get('content', '') if isinstance(curr_msg, dict) else getattr(curr_msg, 'content', '')).lower()
         next_text = (next_msg.get('content', '') if isinstance(next_msg, dict) else getattr(next_msg, 'content', '')).strip()
         
@@ -333,6 +338,9 @@ def parse_leave_application(messages):
             m_num = re.search(r'\b(\d+)\b', next_text)
             if m_num:
                 days = int(m_num.group(1))
+        # Check if assistant asked for leave reason — accept any non-empty reason reply
+        elif 'reason for your leave' in curr_text and next_text and not re.fullmatch(r'\d+', next_text):
+            reason = next_text.strip().capitalize()
 
     # Extract explicit patterns across active USER messages only (never assistant responses!)
     for m in active_messages:
@@ -367,18 +375,18 @@ def parse_leave_application(messages):
                 emp_id = int(last_user_text)
                 break
 
-    # 3. Extract reason
-    reason = None
+    # 3. Extract reason (keyword fallback if not directly answered after prompt)
     reason_keywords = [
         'vacation', 'annual leave', 'family function', 'marriage', 'wedding',
         'sick', 'seak', 'seek', 'medical', 'fever', 'doctor', 'hospital', 'illness',
         'personal', 'casual', 'emergency', 'holiday', 'trip', 'travel',
         'maternity', 'paternity', 'bereavement', 'rest', 'burnout'
     ]
-    for rk in reason_keywords:
-        if rk in active_full_text:
-            reason = 'Sick leave' if rk in ['sick', 'seak', 'seek', 'medical', 'fever', 'illness', 'doctor', 'hospital'] else rk.capitalize()
-            break
+    if not reason:
+        for rk in reason_keywords:
+            if rk in active_full_text:
+                reason = 'Sick leave' if rk in ['sick', 'seak', 'seek', 'medical', 'fever', 'illness', 'doctor', 'hospital'] else rk.capitalize()
+                break
 
     m_reas = re.search(r'reason\s*(?:is|:)?\s*([a-zA-Z\s]{3,30})', active_full_text)
     if m_reas and not reason:
@@ -440,6 +448,20 @@ def process_hr_query(state: AgentState):
                 "days": days,
                 "reason": reason
             })
+            req_match = re.search(r"Request #(\d+)", result_str)
+            if req_match:
+                db = SessionLocal()
+                try:
+                    log_audit(
+                        db,
+                        action="EMPLOYEE_LEAVE_SUBMITTED",
+                        resource="HR_AGENT",
+                        details=f"Leave Request #{req_match.group(1)} submitted for Employee #{emp_id} ({days} days)",
+                        user_id=state.get("user_id"),
+                        user_name=state.get("user_name") or "Employee"
+                    )
+                finally:
+                    db.close()
             return {"messages": [AIMessage(content=result_str)]}
         except Exception as e:
             return {"messages": [AIMessage(content=f"Leave application failed: {str(e)}")]}
