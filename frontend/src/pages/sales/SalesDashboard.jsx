@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { TrendingUp, Target, DollarSign, Activity, ShoppingCart, Loader, Send, Sparkles } from 'lucide-react';
 import { salesService } from '../../services/salesService';
 import { useTheme } from '../../context/ThemeContext';
+import PortalTopDiagrams from '../../components/dashboard/PortalTopDiagrams';
 
 export default function SalesDashboard() {
   const { isLight } = useTheme();
@@ -109,6 +110,9 @@ export default function SalesDashboard() {
           </div>
         </div>
       </div>
+
+      {/* Top Portal Diagrams */}
+      <PortalTopDiagrams portal="sales" stats={stats} />
 
       {/* KPI Cards */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1.5rem' }}>

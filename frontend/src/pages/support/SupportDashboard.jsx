@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { LifeBuoy, AlertTriangle, Clock, CheckCircle, Loader, Send, Sparkles } from 'lucide-react';
 import { supportService } from '../../services/supportService';
 import { useTheme } from '../../context/ThemeContext';
+import PortalTopDiagrams from '../../components/dashboard/PortalTopDiagrams';
 
 export default function SupportDashboard() {
   const { isLight } = useTheme();
@@ -110,6 +111,9 @@ export default function SupportDashboard() {
           </div>
         </div>
       </div>
+
+      {/* Top Portal Diagrams */}
+      <PortalTopDiagrams portal="support" stats={stats} />
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1.5rem' }}>
         {[

@@ -30,7 +30,7 @@ export default function Approvals() {
     try {
       await approvalService.takeAction(id, action);
       setActionNotice({ id, action, message: `Approval #${id} successfully marked as ${action}d.` });
-      setApprovals(prev => prev.map(item => item.id === id ? { ...item, status: action === 'approve' ? 'Approved' : 'Rejected' } : item));
+      await fetchApprovals();
       setTimeout(() => setActionNotice(null), 4000);
     } catch (err) {
       console.error("Failed action:", err);
@@ -116,25 +116,28 @@ export default function Approvals() {
           >
             <RefreshCw size={16} className={loading ? 'animate-spin' : ''} /> Refresh
           </button>
-          {['Pending', 'Approved', 'Rejected', 'All'].map(tab => (
-            <button
-              key={tab}
-              onClick={() => setFilter(tab)}
-              style={{
-                background: filter === tab ? '#f59e0b' : (isLight ? '#ffffff' : 'rgba(2, 6, 23, 0.85)'),
-                color: filter === tab ? 'white' : (isLight ? '#475569' : 'var(--text-muted)'),
-                border: filter === tab ? '1px solid #f59e0b' : (isLight ? '1px solid rgba(203, 213, 225, 0.9)' : '1px solid var(--border-color)'),
-                padding: '0.65rem 1.2rem',
-                borderRadius: 'var(--radius-md)',
-                fontWeight: 600,
-                cursor: 'pointer',
-                boxShadow: isLight && filter !== tab ? '0 1px 3px rgba(15, 23, 42, 0.05)' : 'none'
-              }}
-              className="hover-lift"
-            >
-              {tab}
-            </button>
-          ))}
+          {['Pending', 'Approved', 'Rejected', 'All'].map(tab => {
+            const count = tab === 'All' ? approvals.length : approvals.filter(i => i.status === tab).length;
+            return (
+              <button
+                key={tab}
+                onClick={() => setFilter(tab)}
+                style={{
+                  background: filter === tab ? '#f59e0b' : (isLight ? '#ffffff' : 'rgba(2, 6, 23, 0.85)'),
+                  color: filter === tab ? 'white' : (isLight ? '#475569' : 'var(--text-muted)'),
+                  border: filter === tab ? '1px solid #f59e0b' : (isLight ? '1px solid rgba(203, 213, 225, 0.9)' : '1px solid var(--border-color)'),
+                  padding: '0.65rem 1.2rem',
+                  borderRadius: 'var(--radius-md)',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  boxShadow: isLight && filter !== tab ? '0 1px 3px rgba(15, 23, 42, 0.05)' : 'none'
+                }}
+                className="hover-lift"
+              >
+                {tab} ({count})
+              </button>
+            );
+          })}
         </div>
       </div>
 

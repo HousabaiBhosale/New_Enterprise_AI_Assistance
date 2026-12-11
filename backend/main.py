@@ -1,6 +1,7 @@
 import os
 import re
 import shutil
+import threading
 from datetime import datetime
 from typing import Optional, List
 from dotenv import load_dotenv
@@ -295,12 +296,130 @@ def _sync_hr_leave_approval(db: Session, approval: models.ApprovalRequest, appro
     leave_req.status = "Approved"
 
 
+_hr_sync_lock = threading.Lock()
+
+
+def _sync_hr_leave_requests_and_approvals(db: Session) -> None:
+    """Ensure <= 2 day unlinked leaves are auto-approved, >= 3 day pending leaves have HR ApprovalRequests, and duplicates are cleaned."""
+    with _hr_sync_lock:
+        existing_hr_approvals = (
+            db.query(models.ApprovalRequest)
+            .filter(models.ApprovalRequest.category == "HR")
+            .order_by(models.ApprovalRequest.id.asc())
+            .all()
+        )
+        linked_req_ids = set()
+        seen_pending_req_ids = set()
+        changed = False
+
+        # Clean up any duplicate Pending ApprovalRequests for the same Leave Request #<id>
+        for a in existing_hr_approvals:
+            m = re.search(r"Leave Request #(\d+)", a.description or "")
+            if m:
+                req_id = int(m.group(1))
+                linked_req_ids.add(req_id)
+                if a.status == "Pending":
+                    if req_id in seen_pending_req_ids:
+                        db.delete(a)
+                        changed = True
+                    else:
+                        seen_pending_req_ids.add(req_id)
+
+        pending_reqs = (
+            db.query(models.LeaveRequest)
+            .filter(models.LeaveRequest.status.in_(["Pending", "Pending Approval"]))
+            .all()
+        )
+        for req in pending_reqs:
+            days = max(1, (req.end_date - req.start_date).days) if (req.start_date and req.end_date) else 1
+            emp = db.query(models.Employee).filter(models.Employee.id == req.employee_id).first()
+            emp_name = emp.name if emp else f"Employee #{req.employee_id}"
+            day_label = "day" if days == 1 else "days"
+            start_str = req.start_date.strftime("%Y-%m-%d") if req.start_date else "N/A"
+
+            if days <= 2 and req.id not in linked_req_ids:
+                if emp and emp.leave_balance >= days:
+                    emp.leave_balance -= days
+                req.status = "Approved"
+                approval = models.ApprovalRequest(
+                    title=f"Leave Request ({days} {day_label}) - {emp_name}",
+                    description=(
+                        f"Leave Request #{req.id} for Employee #{req.employee_id} ({emp_name}): "
+                        f"Reason: {req.reason}. Duration: {days} {day_label} from {start_str}."
+                    ),
+                    category="HR",
+                    requested_by_agent="HR Agent",
+                    impact=f"{days} {'Day' if days == 1 else 'Days'} Leave",
+                    confidence=98,
+                    status="Approved",
+                    reviewed_at=datetime.utcnow(),
+                    reviewer_name="Auto-Approved (≤ 2 Days Policy)"
+                )
+                db.add(approval)
+                linked_req_ids.add(req.id)
+                changed = True
+            elif days >= 3 and req.id not in linked_req_ids:
+                approval = models.ApprovalRequest(
+                    title=f"Leave Request ({days} {day_label}) - {emp_name}",
+                    description=(
+                        f"Leave Request #{req.id} for Employee #{req.employee_id} ({emp_name}): "
+                        f"Reason: {req.reason}. Duration: {days} {day_label} from {start_str}."
+                    ),
+                    category="HR",
+                    requested_by_agent="HR Agent",
+                    impact=f"{days} {'Day' if days == 1 else 'Days'} Leave",
+                    confidence=95,
+                    status="Pending"
+                )
+                db.add(approval)
+                linked_req_ids.add(req.id)
+                changed = True
+
+        # Backfill Approved <= 2 day leaves (e.g. auto-approved leaves) into HR Approved history if not yet linked
+        approved_short_reqs = (
+            db.query(models.LeaveRequest)
+            .filter(models.LeaveRequest.status == "Approved")
+            .all()
+        )
+        for req in approved_short_reqs:
+            if req.id in linked_req_ids:
+                continue
+            days = max(1, (req.end_date - req.start_date).days) if (req.start_date and req.end_date) else 1
+            if days <= 2:
+                emp = db.query(models.Employee).filter(models.Employee.id == req.employee_id).first()
+                emp_name = emp.name if emp else f"Employee #{req.employee_id}"
+                day_label = "day" if days == 1 else "days"
+                start_str = req.start_date.strftime("%Y-%m-%d") if req.start_date else "N/A"
+                approval = models.ApprovalRequest(
+                    title=f"Leave Request ({days} {day_label}) - {emp_name}",
+                    description=(
+                        f"Leave Request #{req.id} for Employee #{req.employee_id} ({emp_name}): "
+                        f"Reason: {req.reason}. Duration: {days} {day_label} from {start_str}."
+                    ),
+                    category="HR",
+                    requested_by_agent="HR Agent",
+                    impact=f"{days} {'Day' if days == 1 else 'Days'} Leave",
+                    confidence=98,
+                    status="Approved",
+                    reviewed_at=datetime.utcnow(),
+                    reviewer_name="Auto-Approved (≤ 2 Days Policy)"
+                )
+                db.add(approval)
+                linked_req_ids.add(req.id)
+                changed = True
+
+        if changed:
+            db.commit()
+
+
 @app.get("/api/approvals")
 def get_approvals(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user)
 ):
     role = _require_approval_manager(current_user)
+    if role in ("admin", "hr"):
+        _sync_hr_leave_requests_and_approvals(db)
     query = db.query(models.ApprovalRequest)
     if role != "admin":
         query = query.filter(models.ApprovalRequest.category == APPROVAL_CATEGORY_BY_ROLE[role])
@@ -853,6 +972,7 @@ def get_permissions():
 # -------------------------------------------------------------
 @app.get("/api/hr/stats")
 def get_hr_stats(db: Session = Depends(get_db)):
+    _sync_hr_leave_requests_and_approvals(db)
     active_employees = db.query(models.Employee).filter(models.Employee.is_active == True).count()
     pending_leaves = db.query(models.LeaveRequest).filter(
         models.LeaveRequest.status.in_(["Pending", "Pending Approval"])
@@ -893,6 +1013,7 @@ def get_my_leaves(
     current_user: models.User = Depends(get_current_user)
 ):
     """Read-only endpoint for employees to view their applied leave requests and statuses (no approval rights)."""
+    _sync_hr_leave_requests_and_approvals(db)
     emp = _resolve_employee_for_user(db, current_user, employee_id)
     if not emp:
         return {
@@ -973,6 +1094,133 @@ def get_my_leaves(
         },
         "can_approve": False,
         "leave_requests": records
+    }
+
+
+class ApplyLeaveBody(BaseModel):
+    days: int
+    reason: str
+    employee_id: Optional[int] = None
+
+
+@app.post("/api/hr/apply-leave")
+def apply_leave_direct(
+    payload: ApplyLeaveBody,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    """Submit a leave request directly from the employee portal (<=2 days auto-approved, >=3 days HITL approval)."""
+    role = (current_user.role or "").lower()
+    if role != "employee":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only Employee accounts can submit leave applications. HR Managers review requests in Leave Approvals."
+        )
+
+    if payload.days <= 0:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Leave duration must be at least 1 day.")
+    if not payload.reason or not payload.reason.strip():
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Please provide a reason for leave.")
+
+    emp = _resolve_employee_for_user(db, current_user, payload.employee_id)
+    if not emp:
+        raise HTTPException(status_code=404, detail="Employee profile not found.")
+    if emp.leave_balance < payload.days:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Insufficient balance: only {emp.leave_balance} day(s) remaining."
+        )
+
+    from datetime import timedelta
+    start_date = datetime.now() + timedelta(days=2)
+    end_date = start_date + timedelta(days=payload.days)
+    reason_clean = payload.reason.strip()
+    day_label = "day" if payload.days == 1 else "days"
+
+    if payload.days <= 2:
+        req = models.LeaveRequest(
+            employee_id=emp.id,
+            start_date=start_date,
+            end_date=end_date,
+            reason=reason_clean,
+            status="Approved"
+        )
+        emp.leave_balance -= payload.days
+        db.add(req)
+        db.flush()
+
+        approval = models.ApprovalRequest(
+            title=f"Leave Request ({payload.days} {day_label}) - {emp.name}",
+            description=(
+                f"Leave Request #{req.id} for Employee #{emp.id} ({emp.name}): "
+                f"Reason: {reason_clean}. Duration: {payload.days} {day_label} from {start_date.strftime('%Y-%m-%d')}."
+            ),
+            category="HR",
+            requested_by_agent="HR Agent",
+            impact=f"{payload.days} {'Day' if payload.days == 1 else 'Days'} Leave",
+            confidence=98,
+            status="Approved",
+            reviewed_at=datetime.utcnow(),
+            reviewer_name="Auto-Approved (≤ 2 Days Policy)"
+        )
+        db.add(approval)
+        db.commit()
+        db.refresh(req)
+        log_audit(
+            db,
+            action="EMPLOYEE_LEAVE_SUBMITTED",
+            resource="HR_AGENT",
+            details=f"Leave Request #{req.id} auto-approved for Employee #{emp.id} ({payload.days} {day_label})",
+            user_id=current_user.id,
+            user_name=current_user.name
+        )
+        return {
+            "status": "Approved",
+            "auto_approved": True,
+            "request_id": req.id,
+            "message": f"Leave Request #{req.id} ({payload.days} {day_label}) was automatically approved under the <= 2 days policy."
+        }
+
+    req = models.LeaveRequest(
+        employee_id=emp.id,
+        start_date=start_date,
+        end_date=end_date,
+        reason=reason_clean,
+        status="Pending Approval"
+    )
+    db.add(req)
+    db.flush()
+
+    approval = models.ApprovalRequest(
+        title=f"Leave Request ({payload.days} {day_label}) - {emp.name}",
+        description=(
+            f"Leave Request #{req.id} for Employee #{emp.id} ({emp.name}): "
+            f"Reason: {reason_clean}. Duration: {payload.days} {day_label} from {start_date.strftime('%Y-%m-%d')}."
+        ),
+        category="HR",
+        requested_by_agent="HR Agent",
+        impact=f"{payload.days} {'Day' if payload.days == 1 else 'Days'} Leave",
+        confidence=95,
+        status="Pending"
+    )
+    db.add(approval)
+    db.commit()
+    db.refresh(req)
+    db.refresh(approval)
+    log_audit(
+        db,
+        action="EMPLOYEE_LEAVE_SUBMITTED",
+        resource="HITL_APPROVAL",
+        details=f"Leave Request #{req.id} (Approval #{approval.id}) submitted for Employee #{emp.id} ({payload.days} {day_label})",
+        user_id=current_user.id,
+        user_name=current_user.name
+    )
+    return {
+        "status": "Pending Approval",
+        "auto_approved": False,
+        "request_id": req.id,
+        "approval_id": approval.id,
+        "message": f"Leave Request #{req.id} ({payload.days} {day_label}) submitted for HR Manager HITL approval (Approval #{approval.id})."
     }
 
 @app.get("/api/sales/stats")

@@ -1,7 +1,10 @@
 import { useState, useEffect } from 'react';
-import { Users, FileText, Heart, ShieldAlert, ChevronRight, Loader, Sparkles, Send } from 'lucide-react';
+import { Users, FileText, Heart, ShieldAlert, ChevronRight, Loader, Sparkles, Send, CheckCircle2, XCircle, Clock } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { hrService } from '../../services/hrService';
+import { approvalService } from '../../services/approvalService';
 import { useTheme } from '../../context/ThemeContext';
+import PortalTopDiagrams from '../../components/dashboard/PortalTopDiagrams';
 
 export default function HRDashboard() {
   const { isLight } = useTheme();
@@ -16,20 +19,38 @@ export default function HRDashboard() {
   const [chatResponse, setChatResponse] = useState(null);
   const [chatLoading, setChatLoading] = useState(false);
   const [chatHistory, setChatHistory] = useState([]);
+  const [pendingApprovals, setPendingApprovals] = useState([]);
+  const [approvalNotice, setApprovalNotice] = useState(null);
+
+  const loadHRDashboardData = async () => {
+    try {
+      const [statsData, approvalsData] = await Promise.all([
+        hrService.getStats(),
+        approvalService.getApprovals().catch(() => [])
+      ]);
+      setStats(statsData);
+      setPendingApprovals((approvalsData || []).filter((a) => a.status === 'Pending'));
+    } catch (error) {
+      console.error("Failed to fetch HR stats", error);
+    } finally {
+      setLoadingStats(false);
+    }
+  };
 
   useEffect(() => {
-    const fetchStats = async () => {
-      try {
-        const data = await hrService.getStats();
-        setStats(data);
-      } catch (error) {
-        console.error("Failed to fetch HR stats", error);
-      } finally {
-        setLoadingStats(false);
-      }
-    };
-    fetchStats();
+    loadHRDashboardData();
   }, []);
+
+  const handleApprovalAction = async (id, action) => {
+    try {
+      const res = await approvalService.takeAction(id, action);
+      setApprovalNotice(res.message || `Leave request ${action}d.`);
+      await loadHRDashboardData();
+      setTimeout(() => setApprovalNotice(null), 4000);
+    } catch (err) {
+      alert(`Approval action error: ${err.message}`);
+    }
+  };
 
   const handleAskAI = async (customQuery) => {
     const q = customQuery || query;
@@ -169,6 +190,9 @@ export default function HRDashboard() {
         </div>
       </div>
 
+      {/* Top Portal Diagrams */}
+      <PortalTopDiagrams portal="hr" stats={stats} />
+
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1.5rem' }}>
         <div style={{ background: 'var(--bg-dark)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-lg)', padding: '1.5rem', display: 'flex', gap: '1rem' }}>
           <div style={{ padding: '1rem', borderRadius: '12px', background: 'rgba(99, 102, 241, 0.15)', color: 'var(--primary-color)' }}><Users size={24} /></div>
@@ -197,6 +221,69 @@ export default function HRDashboard() {
             }
           </div>
         </div>
+      </div>
+
+      {/* Pending Leave Approvals Queue right on HR Dashboard */}
+      <div style={{ background: 'var(--bg-dark)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-lg)', padding: '1.5rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+            <Clock size={18} color="#f59e0b" />
+            <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>Pending Leave Approvals (3+ Days HITL)</h2>
+            <span style={{ fontSize: '0.75rem', fontWeight: 700, padding: '0.2rem 0.6rem', borderRadius: '999px', background: 'rgba(245, 158, 11, 0.15)', color: '#f59e0b' }}>
+              {pendingApprovals.length} Pending
+            </span>
+          </div>
+          <Link to="/approvals" style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--primary-color)', textDecoration: 'none' }}>
+            Open Full Leave Approvals →
+          </Link>
+        </div>
+
+        {approvalNotice && (
+          <div style={{ marginBottom: '1rem', padding: '0.75rem 1rem', borderRadius: 'var(--radius-md)', background: 'rgba(16, 185, 129, 0.15)', border: '1px solid #10b981', color: '#10b981', fontWeight: 600, fontSize: '0.88rem' }}>
+            {approvalNotice}
+          </div>
+        )}
+
+        {pendingApprovals.length === 0 ? (
+          <div style={{ padding: '1.25rem', textAlign: 'center', border: '1px dashed var(--border-color)', borderRadius: 'var(--radius-md)', color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+            No pending 3+ day leave requests awaiting HR approval.
+          </div>
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1rem' }}>
+            {pendingApprovals.map((item) => (
+              <div key={item.id} style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', padding: '1rem 1.15rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--text-main)' }}>{item.title}</div>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{item.impact} • {item.created_at}</div>
+                  </div>
+                  <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '0.2rem 0.55rem', borderRadius: '999px', background: 'rgba(245, 158, 11, 0.15)', color: '#f59e0b' }}>
+                    {item.status}
+                  </span>
+                </div>
+                {item.description && (
+                  <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>{item.description}</p>
+                )}
+                <div style={{ display: 'flex', gap: '0.6rem' }}>
+                  <button
+                    onClick={() => handleApprovalAction(item.id, 'approve')}
+                    style={{ flex: 1, padding: '0.55rem', background: '#10b981', color: '#fff', border: 'none', borderRadius: 'var(--radius-md)', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem' }}
+                    className="hover-lift"
+                  >
+                    <CheckCircle2 size={15} /> Approve
+                  </button>
+                  <button
+                    onClick={() => handleApprovalAction(item.id, 'reject')}
+                    style={{ flex: 1, padding: '0.55rem', background: 'transparent', color: '#ef4444', border: '1px solid #ef4444', borderRadius: 'var(--radius-md)', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem' }}
+                    className="hover-lift"
+                  >
+                    <XCircle size={15} /> Reject
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 1fr)', gap: '2rem' }}>

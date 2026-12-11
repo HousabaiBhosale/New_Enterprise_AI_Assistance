@@ -323,17 +323,205 @@ export default function Documents() {
   // Estimate chunks in editor
   const estimatedChunks = Math.max(1, (docContent.split('\n## ').length || 1));
 
+  const ROLE_HEADER_COPY = {
+    sales: {
+      title: 'Sales Playbooks & Knowledge Base (RAG)',
+      subtitle: 'Commercial sales playbooks, enterprise pricing tiers, discount approval thresholds, and deal guidelines vectorized for the Sales Copilot.',
+    },
+    hr: {
+      title: 'HR & Workforce Policy Repository (RAG)',
+      subtitle: 'Official employee handbooks, paid leave rules, remote work guidelines, and workplace compliance policies vectorized for HR Sentinel.',
+    },
+    support: {
+      title: 'Helpdesk SOPs & Incident Guides (RAG)',
+      subtitle: 'Standard operating procedures, SLA response matrices, escalation workflows, and refund policies vectorized for Helpdesk Triage.',
+    },
+    staff: {
+      title: 'Helpdesk SOPs & Incident Guides (RAG)',
+      subtitle: 'Standard operating procedures, SLA response matrices, escalation workflows, and refund policies vectorized for Helpdesk Triage.',
+    },
+    employee: {
+      title: 'Company Policies & Employee Handbook (RAG)',
+      subtitle: 'Your official employee handbook, paid leave policies, hybrid work guidelines, and security standards indexed for instant Q&A.',
+    },
+    admin: {
+      title: 'Enterprise Knowledge Base (RAG)',
+      subtitle: 'Official company documentation, employee policies, commercial sales playbooks, and support triage SOPs vectorized for real-time agent retrieval without hallucinations.',
+    },
+  };
+
+  const ROLE_TOP_PICTURES = {
+    sales: [
+      {
+        title: 'Commercial Sales Playbook',
+        caption: 'Pricing tiers, discount rules & deal approval SOPs',
+        badge: 'Sales RAG',
+        color: '#10b981',
+        image: '/roles/sales.jpg',
+        fallback: 'https://images.unsplash.com/photo-1551836022-d5d88e9218df?auto=format&fit=crop&w=600&q=80',
+        pos: 'top center',
+      },
+      {
+        title: 'Enterprise Deal Intelligence',
+        caption: 'Account qualification, volume tiers & contract terms',
+        badge: 'Revenue Ops',
+        color: '#059669',
+        image: 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&w=600&q=80',
+        fallback: '/roles/sales.jpg',
+        pos: 'center',
+      },
+      {
+        title: 'Sales Vector Index',
+        caption: 'FastEmbed 384-d Cosine vectors for Sales Copilot',
+        badge: '384-d Cosine',
+        color: '#14b8a6',
+        image: 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&w=600&q=80',
+        fallback: '/roles/sales.jpg',
+        pos: 'center',
+      },
+    ],
+    hr: [
+      {
+        title: 'Workforce & HR Policies',
+        caption: 'Annual leave allowances, onboarding & benefits',
+        badge: 'HR Policy',
+        color: '#a855f7',
+        image: '/roles/hr.jpg',
+        fallback: 'https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=600&q=80',
+        pos: 'top center',
+      },
+      {
+        title: 'Hybrid & Remote Guidelines',
+        caption: 'WFH schedule, stipends & core collaboration hours',
+        badge: 'Workplace Flex',
+        color: '#8b5cf6',
+        image: 'https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=600&q=80',
+        fallback: '/roles/hr.jpg',
+        pos: 'center',
+      },
+      {
+        title: 'Compliance & Governance',
+        caption: 'Leave audit controls & InfoSec compliance rules',
+        badge: 'HR Compliance',
+        color: '#6366f1',
+        image: 'https://images.unsplash.com/photo-1450133064473-71024230f91b?auto=format&fit=crop&w=600&q=80',
+        fallback: '/roles/hr.jpg',
+        pos: 'center',
+      },
+    ],
+    support: [
+      {
+        title: 'Support Triage & SLA SOPs',
+        caption: 'Severity levels, <1h Critical SLA & escalation rules',
+        badge: 'Support SOP',
+        color: '#0ea5e9',
+        image: '/roles/support.jpg',
+        fallback: 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=600&q=80',
+        pos: 'center',
+      },
+      {
+        title: 'Incident Escalation Workflow',
+        caption: 'Tier 2/3 engineering handoff & customer updates',
+        badge: 'Incident Triage',
+        color: '#0284c7',
+        image: 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=600&q=80',
+        fallback: '/roles/support.jpg',
+        pos: 'center',
+      },
+      {
+        title: 'Refunds & Billing SOP',
+        caption: 'Refund thresholds & Customer Success sign-off rules',
+        badge: 'Billing Policy',
+        color: '#14b8a6',
+        image: 'https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?auto=format&fit=crop&w=600&q=80',
+        fallback: '/roles/support.jpg',
+        pos: 'center',
+      },
+    ],
+    employee: [
+      {
+        title: 'Employee Leave & Benefits',
+        caption: 'Paid annual leave, sick days & parental leave policies',
+        badge: 'Employee Policy',
+        color: '#3b82f6',
+        image: '/roles/employee.jpg',
+        fallback: 'https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=600&q=80',
+        pos: 'top center',
+      },
+      {
+        title: 'Remote & Hybrid Work',
+        caption: 'WFH flexibility, equipment stipend & core hours',
+        badge: 'Workplace Flex',
+        color: '#6366f1',
+        image: 'https://images.unsplash.com/photo-1593642632823-8f785ba67e45?auto=format&fit=crop&w=600&q=80',
+        fallback: '/roles/employee.jpg',
+        pos: 'center',
+      },
+      {
+        title: 'Security & Access Guidelines',
+        caption: 'MFA, password hygiene & engineering access rules',
+        badge: 'InfoSec Policy',
+        color: '#14b8a6',
+        image: 'https://images.unsplash.com/photo-1450133064473-71024230f91b?auto=format&fit=crop&w=600&q=80',
+        fallback: '/roles/employee.jpg',
+        pos: 'center',
+      },
+    ],
+    admin: [
+      {
+        title: 'Commercial Sales Playbook',
+        caption: 'Pricing tiers, discount rules & deal approval SOPs',
+        badge: 'Sales RAG',
+        color: '#10b981',
+        image: '/roles/sales.jpg',
+        fallback: 'https://images.unsplash.com/photo-1551836022-d5d88e9218df?auto=format&fit=crop&w=600&q=80',
+        pos: 'top center',
+      },
+      {
+        title: 'Vector Semantic Indexing',
+        caption: 'FastEmbed 384-d embeddings stored in Qdrant',
+        badge: '384-d Cosine',
+        color: '#14b8a6',
+        image: 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&w=600&q=80',
+        fallback: '/roles/admin.jpg',
+        pos: 'center',
+      },
+      {
+        title: 'Workforce & HR Policies',
+        caption: 'Leave allowances, remote work & compliance guides',
+        badge: 'HR Policy',
+        color: '#a855f7',
+        image: '/roles/hr.jpg',
+        fallback: 'https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=600&q=80',
+        pos: 'top center',
+      },
+      {
+        title: 'Support Triage & SLA SOPs',
+        caption: 'Incident response targets & escalation playbooks',
+        badge: 'Support SOP',
+        color: '#0ea5e9',
+        image: '/roles/support.jpg',
+        fallback: 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=600&q=80',
+        pos: 'center',
+      },
+    ],
+  };
+
+  const headerCopy = ROLE_HEADER_COPY[role] || ROLE_HEADER_COPY.admin;
+  const topPictures = ROLE_TOP_PICTURES[role === 'staff' ? 'support' : role] || ROLE_TOP_PICTURES.admin;
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem', height: '100%', paddingBottom: '3rem' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.75rem', paddingBottom: '3rem' }}>
       
       {/* Visual Header Banner */}
       <div style={{
+        flexShrink: 0,
         background: isLight 
-          ? 'linear-gradient(135deg, rgba(240, 253, 250, 0.96) 0%, rgba(236, 253, 245, 0.94) 50%, rgba(238, 242, 255, 0.96) 100%), url("https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=1200&q=80") center/cover no-repeat'
+          ? 'linear-gradient(135deg, rgba(240, 253, 250, 0.96) 0%, rgba(236, 253, 245, 0.92) 55%, rgba(238, 242, 255, 0.88) 100%), url("https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=1200&q=80") center/cover no-repeat'
           : 'linear-gradient(135deg, rgba(20, 184, 166, 0.28) 0%, rgba(13, 148, 136, 0.22) 50%, rgba(99, 102, 241, 0.18) 100%), url("https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=1200&q=80") center/cover no-repeat',
         borderRadius: 'var(--radius-lg)',
         border: isLight ? '1px solid rgba(20, 184, 166, 0.35)' : '1px solid rgba(20, 184, 166, 0.35)',
-        padding: '2.4rem 2.8rem',
+        padding: '2rem 2.4rem',
         position: 'relative',
         overflow: 'hidden',
         boxShadow: isLight ? '0 16px 40px -10px rgba(15, 23, 42, 0.08)' : 'var(--panel-shadow)',
@@ -348,12 +536,12 @@ export default function Documents() {
           position: 'absolute', 
           inset: 0, 
           background: isLight 
-            ? 'linear-gradient(90deg, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0.82) 60%, rgba(255, 255, 255, 0.45) 100%)' 
-            : 'linear-gradient(90deg, rgba(2, 6, 23, 0.94) 0%, rgba(2, 6, 23, 0.82) 60%, rgba(2, 6, 23, 0.5) 100%)', 
+            ? 'linear-gradient(90deg, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.72) 60%, rgba(255, 255, 255, 0.25) 100%)' 
+            : 'linear-gradient(90deg, rgba(2, 6, 23, 0.92) 0%, rgba(2, 6, 23, 0.75) 60%, rgba(2, 6, 23, 0.35) 100%)', 
           pointerEvents: 'none' 
         }} />
 
-        <div style={{ position: 'relative', zIndex: 1, maxWidth: '640px' }}>
+        <div style={{ position: 'relative', zIndex: 1, maxWidth: '620px' }}>
           <div style={{ 
             display: 'inline-flex', 
             alignItems: 'center', 
@@ -369,11 +557,11 @@ export default function Documents() {
           }}>
             <Sparkles size={14} color={isLight ? '#0d9488' : '#2dd4bf'} /> Qdrant Semantic Vector Knowledge Base
           </div>
-          <h1 style={{ fontSize: '2.3rem', fontWeight: '800', marginBottom: '0.5rem', color: isLight ? '#0f172a' : '#fff', letterSpacing: '-0.5px' }}>
-            Enterprise Knowledge Base (RAG)
+          <h1 style={{ fontSize: '2.15rem', fontWeight: '800', marginBottom: '0.5rem', color: isLight ? '#0f172a' : '#fff', letterSpacing: '-0.5px' }}>
+            {headerCopy.title}
           </h1>
           <p style={{ color: isLight ? '#475569' : 'var(--text-sub)', fontSize: '0.96rem', lineHeight: 1.6, margin: 0 }}>
-            Official company documentation, employee policies, commercial sales playbooks, and support triage SOPs vectorized for real-time agent retrieval without hallucinations.
+            {headerCopy.subtitle}
           </p>
         </div>
 
@@ -409,16 +597,17 @@ export default function Documents() {
               setIsCreateModalOpen(true);
             }}
             style={{ 
-              background: 'rgba(255, 255, 255, 0.08)', 
-              color: '#e2e8f0', 
-              border: '1px solid var(--border-color)', 
+              background: isLight ? '#ffffff' : 'rgba(255, 255, 255, 0.08)', 
+              color: isLight ? '#0f172a' : '#e2e8f0', 
+              border: isLight ? '1px solid rgba(203, 213, 225, 0.95)' : '1px solid var(--border-color)', 
               padding: '0.85rem 1.2rem', 
               borderRadius: 'var(--radius-md)', 
               display: 'flex', 
               alignItems: 'center', 
               gap: '0.5rem', 
               fontWeight: 600, 
-              cursor: 'pointer' 
+              cursor: 'pointer',
+              boxShadow: isLight ? '0 2px 8px rgba(15, 23, 42, 0.06)' : 'none'
             }}
             className="hover-lift"
           >
@@ -426,6 +615,71 @@ export default function Documents() {
             Upload File
           </button>
         </div>
+      </div>
+
+      {/* Top Visual Pictures Gallery (Scoped to Current Role) */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '1rem', flexShrink: 0 }}>
+        {topPictures.map((pic, idx) => (
+          <div
+            key={idx}
+            style={{
+              background: 'var(--bg-dark)',
+              border: '1px solid var(--border-color)',
+              borderRadius: 'var(--radius-lg)',
+              overflow: 'hidden',
+              boxShadow: isLight ? '0 4px 16px rgba(15, 23, 42, 0.05)' : 'var(--panel-shadow)',
+              display: 'flex',
+              flexDirection: 'column',
+            }}
+            className="hover-lift"
+          >
+            <div style={{ height: '130px', position: 'relative', overflow: 'hidden' }}>
+              <img
+                src={pic.image}
+                alt={pic.title}
+                style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: pic.pos || 'center', display: 'block' }}
+                onError={(e) => {
+                  if (pic.fallback && e.currentTarget.src !== pic.fallback) {
+                    e.currentTarget.src = pic.fallback;
+                  }
+                }}
+              />
+              <div
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  background: isLight
+                    ? 'linear-gradient(180deg, transparent 45%, rgba(15, 23, 42, 0.55) 100%)'
+                    : 'linear-gradient(180deg, transparent 40%, rgba(2, 6, 23, 0.78) 100%)',
+                }}
+              />
+              <span
+                style={{
+                  position: 'absolute',
+                  top: '10px',
+                  left: '10px',
+                  padding: '0.2rem 0.6rem',
+                  borderRadius: '999px',
+                  background: isLight ? 'rgba(255, 255, 255, 0.94)' : 'rgba(2, 6, 23, 0.8)',
+                  border: `1px solid ${pic.color}60`,
+                  color: pic.color,
+                  fontSize: '0.7rem',
+                  fontWeight: 700,
+                }}
+              >
+                {pic.badge}
+              </span>
+            </div>
+            <div style={{ padding: '0.85rem 1rem' }}>
+              <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: '0.2rem' }}>
+                {pic.title}
+              </div>
+              <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', lineHeight: 1.4 }}>
+                {pic.caption}
+              </div>
+            </div>
+          </div>
+        ))}
       </div>
 
       {/* Enterprise RAG Infrastructure Metrics Bar */}

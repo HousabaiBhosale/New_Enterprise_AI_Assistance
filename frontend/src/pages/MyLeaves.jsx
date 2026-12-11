@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Calendar, Clock, CheckCircle2, XCircle, Lock, RefreshCw,
-  MessageSquare, ShieldCheck, AlertCircle
+  MessageSquare, ShieldCheck, AlertCircle, PlusCircle
 } from 'lucide-react';
 import { hrService } from '../services/hrService';
 import { useTheme } from '../context/ThemeContext';
@@ -14,6 +14,10 @@ export default function MyLeaves() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [statusFilter, setStatusFilter] = useState('All');
+  const [daysInput, setDaysInput] = useState('2');
+  const [reasonInput, setReasonInput] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [submitNotice, setSubmitNotice] = useState(null);
 
   const fetchLeaves = async (silent = false) => {
     if (!silent) {
@@ -50,6 +54,30 @@ export default function MyLeaves() {
       clearInterval(pollId);
     };
   }, []);
+
+  const handleDirectApply = async (e) => {
+    e.preventDefault();
+    const numDays = parseInt(daysInput, 10);
+    if (!numDays || numDays <= 0 || !reasonInput.trim()) return;
+    setSubmitting(true);
+    setSubmitNotice(null);
+    try {
+      const res = await hrService.applyLeave(numDays, reasonInput.trim());
+      setSubmitNotice({
+        type: res.auto_approved ? 'approved' : 'pending',
+        message: res.message
+      });
+      setReasonInput('');
+      await fetchLeaves(false);
+    } catch (err) {
+      setSubmitNotice({
+        type: 'error',
+        message: err.message || 'Unable to submit leave request.'
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const isPendingStatus = (status) => {
     const s = (status || '').toLowerCase();
@@ -197,6 +225,120 @@ export default function MyLeaves() {
           but approval or rejection is restricted exclusively to <strong>HR Managers</strong> and <strong>System Administrators</strong>.
         </span>
       </div>
+
+      {/* Quick Leave Application Card */}
+      <form
+        onSubmit={handleDirectApply}
+        style={{
+          background: cardSurface,
+          border: cardBorder,
+          borderRadius: 'var(--radius-lg)',
+          padding: '1.25rem 1.4rem',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '0.9rem',
+          boxShadow: isLight ? '0 4px 16px rgba(15, 23, 42, 0.04)' : 'var(--panel-shadow)'
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+            <PlusCircle size={18} color="#2563eb" />
+            <h2 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: isLight ? '#0f172a' : '#fff' }}>
+              Quick Apply for Leave
+            </h2>
+          </div>
+          <span style={{
+            fontSize: '0.76rem',
+            fontWeight: 700,
+            padding: '0.25rem 0.7rem',
+            borderRadius: 'var(--radius-full)',
+            background: Number(daysInput) <= 2 ? 'rgba(16, 185, 129, 0.14)' : 'rgba(245, 158, 11, 0.14)',
+            color: Number(daysInput) <= 2 ? (isLight ? '#047857' : '#34d399') : (isLight ? '#b45309' : '#fbbf24'),
+            border: Number(daysInput) <= 2 ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid rgba(245, 158, 11, 0.35)'
+          }}>
+            {Number(daysInput) <= 2
+              ? '≤ 2 Days: Auto-Approved Immediately'
+              : '3+ Days: Sent to HR Manager (HITL Approval)'}
+          </span>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(130px, 180px) 1fr auto', gap: '0.75rem', alignItems: 'center' }}>
+          <input
+            type="number"
+            min="1"
+            max="30"
+            value={daysInput}
+            onChange={(e) => setDaysInput(e.target.value)}
+            placeholder="Days"
+            required
+            style={{
+              padding: '0.72rem 0.9rem',
+              borderRadius: 'var(--radius-md)',
+              border: cardBorder,
+              background: isLight ? '#f8fafc' : 'var(--bg-card)',
+              color: isLight ? '#0f172a' : 'var(--text-main)',
+              fontWeight: 600
+            }}
+          />
+          <input
+            type="text"
+            value={reasonInput}
+            onChange={(e) => setReasonInput(e.target.value)}
+            placeholder="Reason (e.g., Family vacation, Medical appointment, Personal)"
+            required
+            style={{
+              padding: '0.72rem 0.9rem',
+              borderRadius: 'var(--radius-md)',
+              border: cardBorder,
+              background: isLight ? '#f8fafc' : 'var(--bg-card)',
+              color: isLight ? '#0f172a' : 'var(--text-main)'
+            }}
+          />
+          <button
+            type="submit"
+            disabled={submitting}
+            style={{
+              background: 'linear-gradient(135deg, #2563eb, #4f46e5)',
+              color: '#fff',
+              border: 'none',
+              padding: '0.74rem 1.35rem',
+              borderRadius: 'var(--radius-md)',
+              fontWeight: 700,
+              cursor: submitting ? 'not-allowed' : 'pointer',
+              whiteSpace: 'nowrap'
+            }}
+            className="hover-lift"
+          >
+            {submitting ? 'Submitting...' : 'Submit Leave'}
+          </button>
+        </div>
+
+        {submitNotice && (
+          <div style={{
+            padding: '0.75rem 1rem',
+            borderRadius: 'var(--radius-md)',
+            fontSize: '0.86rem',
+            fontWeight: 600,
+            background: submitNotice.type === 'approved'
+              ? 'rgba(16, 185, 129, 0.14)'
+              : submitNotice.type === 'error'
+              ? 'rgba(239, 68, 68, 0.14)'
+              : 'rgba(245, 158, 11, 0.14)',
+            border: submitNotice.type === 'approved'
+              ? '1px solid rgba(16, 185, 129, 0.4)'
+              : submitNotice.type === 'error'
+              ? '1px solid rgba(239, 68, 68, 0.4)'
+              : '1px solid rgba(245, 158, 11, 0.4)',
+            color: submitNotice.type === 'approved'
+              ? (isLight ? '#047857' : '#34d399')
+              : submitNotice.type === 'error'
+              ? '#ef4444'
+              : (isLight ? '#b45309' : '#fbbf24')
+          }}>
+            {submitNotice.message}
+          </div>
+        )}
+      </form>
 
       {/* KPI Cards */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1.1rem' }}>
@@ -347,6 +489,10 @@ export default function MyLeaves() {
                           ) : isPendingStatus(leave.status) ? (
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
                               <Lock size={12} /> Awaiting HR Manager
+                            </span>
+                          ) : (leave.status || '').toLowerCase() === 'approved' ? (
+                            <span style={{ color: isLight ? '#047857' : '#34d399', fontWeight: 600 }}>
+                              Auto-Approved (≤ 2 Days Policy)
                             </span>
                           ) : (
                             <span>Processed ({leave.status})</span>

@@ -157,7 +157,7 @@ export function ChatProvider({ children }) {
     setIsProcessing(true);
 
     try {
-      const history = messages.slice(-8);
+      const history = messages.slice(-20);
       const userRole = user?.role || 'admin';
       const userId = user?.id || 1;
       const response = await chatService.sendQuery(text, userId, history, userRole);

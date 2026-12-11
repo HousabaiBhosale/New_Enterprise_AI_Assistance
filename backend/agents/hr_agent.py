@@ -29,7 +29,7 @@ def check_leave_balance(employee_id: int) -> str:
 
 @tool
 def apply_leave_request(employee_id: int, days: int, reason: str) -> str:
-    """Applies for leave on behalf of an employee. All leave requests require HR Manager (HITL) approval."""
+    """Applies for leave on behalf of an employee. Leaves <= 2 days are auto-approved; leaves >= 3 days require HR Manager (HITL) approval."""
     db = SessionLocal()
     try:
         if days <= 0:
@@ -44,8 +44,51 @@ def apply_leave_request(employee_id: int, days: int, reason: str) -> str:
 
         start_date = datetime.now() + timedelta(days=2)
         end_date = start_date + timedelta(days=days)
+        day_label = "day" if days == 1 else "days"
 
-        # Record in LeaveRequest ledger as Pending Approval until a manager authorizes it
+        # Auto-approve short leaves (<= 2 days) immediately
+        if days <= 2:
+            req = models.LeaveRequest(
+                employee_id=employee_id,
+                start_date=start_date,
+                end_date=end_date,
+                reason=reason,
+                status="Approved"
+            )
+            emp.leave_balance -= days
+            db.add(req)
+            db.flush()
+
+            approval = models.ApprovalRequest(
+                title=f"Leave Request ({days} {day_label}) - {emp.name}",
+                description=(
+                    f"Leave Request #{req.id} for Employee #{emp.id} ({emp.name}): "
+                    f"Reason: {reason}. Duration: {days} {day_label} from {start_date.strftime('%Y-%m-%d')}."
+                ),
+                category="HR",
+                requested_by_agent="HR Agent",
+                impact=f"{days} {'Day' if days == 1 else 'Days'} Leave",
+                confidence=98,
+                status="Approved",
+                reviewed_at=datetime.utcnow(),
+                reviewer_name="Auto-Approved (≤ 2 Days Policy)"
+            )
+            db.add(approval)
+            db.commit()
+            db.refresh(req)
+            log_audit(
+                db,
+                action="LEAVE_AUTO_APPROVED",
+                resource="HR_AGENT",
+                details=f"Auto-approved Leave Request #{req.id} for {emp.name} ({days} {day_label}, <= 2 days policy)"
+            )
+            return (
+                f"Your leave request for {days} {day_label} ('{reason}') has been automatically approved "
+                f"(Request #{req.id}) under the <= 2 days auto-approval policy. "
+                f"{days} {day_label} deducted; remaining paid leave balance: {emp.leave_balance} days."
+            )
+
+        # Leaves >= 3 days require Human-in-the-Loop HR Manager authorization
         req = models.LeaveRequest(
             employee_id=employee_id,
             start_date=start_date,
@@ -56,8 +99,6 @@ def apply_leave_request(employee_id: int, days: int, reason: str) -> str:
         db.add(req)
         db.flush()
 
-        # All leave applications require Human-in-the-Loop manager authorization
-        day_label = "day" if days == 1 else "days"
         approval = models.ApprovalRequest(
             title=f"Leave Request ({days} {day_label}) - {emp.name}",
             description=(
@@ -82,8 +123,8 @@ def apply_leave_request(employee_id: int, days: int, reason: str) -> str:
         )
         return (
             f"Your leave request for {days} {day_label} ('{reason}') has been submitted and recorded (Request #{req.id}). "
-            f"Manager authorization is required before leave is approved and deducted from your balance "
-            f"(Approval #{approval.id}). It is now in the HR Manager's pending approvals queue."
+            f"Because it is {days} days (3+ days), Human-in-the-Loop HR Manager authorization is required before leave is "
+            f"approved and deducted from your balance (Approval #{approval.id}). It is now in the HR Manager's Leave Approvals queue."
         )
     finally:
         db.close()
@@ -253,11 +294,6 @@ def parse_leave_application(messages):
             
     full_text = ' '.join(history_texts).lower()
     
-    # Check if this is an inquiry about past leaves, report generation, balance, or policy
-    if any(k in full_text for k in ['report', 'reports', 'history', 'previous leaves', 'past leaves', 'leave balance', 'remaining balance', 'policy']):
-        if not any(k in full_text for k in ['apply for', 'apply leave', 'take leave', 'request leave', 'need leave', 'want leave', 'book leave', 'applying for']):
-            return None
-
     # Get the latest user message
     last_user_text = ''
     for m in reversed(messages):
@@ -268,9 +304,10 @@ def parse_leave_application(messages):
 
     last_user_lower = last_user_text.lower()
 
-    # If the user's latest query is requesting a report, history, balance, or policy, NOT applying for a leave:
-    if any(k in last_user_lower for k in ['report', 'reports', 'pdf', 'history', 'balance', 'policy', 'download']):
-        return None
+    # If the user's latest query is requesting a report, history, balance, or policy (without apply intent), NOT applying for leave:
+    if any(k in last_user_lower for k in ['report', 'reports', 'pdf', 'history', 'previous leaves', 'past leaves', 'leave balance', 'remaining balance', 'policy', 'download']):
+        if not any(k in last_user_lower for k in ['apply', 'request leave', 'book leave', 'take leave', 'need leave', 'want leave']):
+            return None
 
     # Find if any previous assistant message finalized a leave in this session
     last_finalized_idx = -1
@@ -278,16 +315,25 @@ def parse_leave_application(messages):
         role = m.get('role', '') if isinstance(m, dict) else getattr(m, 'type', '')
         if role in ['assistant', 'ai', 'agent']:
             txt = (m.get('content', '') if isinstance(m, dict) else getattr(m, 'content', ''))
-            if "has been approved successfully" in txt or "has been submitted and recorded" in txt:
+            if (
+                "has been approved successfully" in txt
+                or "has been automatically approved" in txt
+                or "has been submitted and recorded" in txt
+            ):
                 last_finalized_idx = idx
 
-    # If a leave was previously finalized, only treat this as a leave application if the user explicitly starts a new application
+    # If a leave was previously finalized, check ALL user messages AFTER that finalization for apply intent
     if last_finalized_idx >= 0:
-        has_apply_intent = any(w in last_user_lower for w in ['apply', 'request', 'book', 'take', 'need', 'want'])
-        has_leave_mention = any(w in last_user_lower for w in ['leave', 'vacation', 'day off', 'days off', 'time off', 'holiday', 'day'])
+        active_messages = messages[last_finalized_idx + 1:]
+        post_final_user_text = " ".join(
+            (m.get('content', '') if isinstance(m, dict) else getattr(m, 'content', '')).lower()
+            for m in active_messages
+            if (m.get('role', '') if isinstance(m, dict) else getattr(m, 'type', '')) in ['human', 'user']
+        )
+        has_apply_intent = any(w in post_final_user_text for w in ['apply', 'request', 'book', 'take', 'need', 'want'])
+        has_leave_mention = any(w in post_final_user_text for w in ['leave', 'vacation', 'day off', 'days off', 'time off', 'holiday', 'day'])
         if not (has_apply_intent and has_leave_mention):
             return None
-        active_messages = messages[last_finalized_idx + 1:]
     else:
         active_messages = messages
 
@@ -568,13 +614,32 @@ def process_hr_query(state: AgentState):
             "- Always inspect prior conversation turns carefully: if an Employee ID was provided earlier (e.g. when applying for leave), remember it! Do not ask the user for their Employee ID again.\n"
             "- Tolerate all user typos (e.g. 'app;lied' -> applied, 'reprot' -> report, 'seak' -> sick).\n\n"
             "CRITICAL INSTRUCTION — NEVER HALLUCINATE OR GUESS EMPLOYEE ID:\n"
-            "- If Employee ID is not provided by the user, you MUST ask for it. Do NOT guess or call tools without it."
+            "- If Employee ID is not provided by the user, you MUST ask for it. Do NOT guess or call tools without it.\n"
+            "- NEVER invent or claim a Leave Request # or Approval # unless you actually invoked 'apply_leave_request' and received it in the tool result."
         )
     }
     
     try:
         result = agent.invoke({"messages": [sys_msg] + messages})
         new_messages = result["messages"][1 + len(messages):]
+        # Ensure any leave created directly via ReAct tool is also linked to the logged-in user in audit_logs
+        for msg in new_messages:
+            txt = getattr(msg, "content", "") or ""
+            req_match = re.search(r"Request #(\d+)", str(txt))
+            if req_match and user_role == "employee":
+                db = SessionLocal()
+                try:
+                    log_audit(
+                        db,
+                        action="EMPLOYEE_LEAVE_SUBMITTED",
+                        resource="HR_AGENT",
+                        details=f"Leave Request #{req_match.group(1)} submitted via HR Agent",
+                        user_id=state.get("user_id"),
+                        user_name=state.get("user_name") or "Employee"
+                    )
+                finally:
+                    db.close()
+                break
         return {"messages": new_messages}
     except Exception as e:
         err_msg = str(e)

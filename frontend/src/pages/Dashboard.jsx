@@ -6,6 +6,7 @@ import { useTheme } from '../context/ThemeContext';
 
 import ActivityChart from '../components/dashboard/ActivityChart';
 import RecentActivity from '../components/dashboard/RecentActivity';
+import PortalTopDiagrams from '../components/dashboard/PortalTopDiagrams';
 
 export default function Dashboard() {
   const { isLight } = useTheme();
@@ -25,6 +26,7 @@ export default function Dashboard() {
       </header>
 
       <WelcomeCard />
+      <PortalTopDiagrams portal="overview" />
       <StatsGrid />
 
       {/* Department Autonomous Hubs Visual Section */}

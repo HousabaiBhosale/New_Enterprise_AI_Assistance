@@ -6,6 +6,7 @@ import {
 import { Link } from 'react-router-dom';
 import { useTheme } from '../../context/ThemeContext';
 import { useCoordination } from '../../context/CoordinationContext';
+import PortalTopDiagrams from '../../components/dashboard/PortalTopDiagrams';
 
 export default function AdminDashboard() {
   const { isLight } = useTheme();
@@ -131,6 +132,9 @@ export default function AdminDashboard() {
           </div>
         </div>
       </div>
+
+      {/* Top Portal Diagrams */}
+      <PortalTopDiagrams portal="admin" stats={{ threads }} />
 
       {/* Admin Modules Grid */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1.25rem' }}>
