@@ -1,10 +1,18 @@
 import { useState, useEffect } from 'react';
-import { Users, FileText, Heart, ShieldAlert, ChevronRight, Loader, Sparkles, Send, CheckCircle2, XCircle, Clock } from 'lucide-react';
+import { Users, FileText, Heart, ShieldAlert, ChevronRight, Loader, Sparkles, Send, CheckCircle2, XCircle, Clock, Star, Tag } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { hrService } from '../../services/hrService';
 import { approvalService } from '../../services/approvalService';
 import { useTheme } from '../../context/ThemeContext';
 import PortalTopDiagrams from '../../components/dashboard/PortalTopDiagrams';
+import LeaveReasonCharts from '../../components/dashboard/LeaveReasonCharts';
+import {
+  getImportantReasons,
+  toggleImportantReason,
+  setTopPriorityReason,
+  clearImportantReasons,
+  groupAndSortByReason,
+} from '../../utils/leaveReasonPriority';
 
 export default function HRDashboard() {
   const { isLight } = useTheme();
@@ -21,6 +29,7 @@ export default function HRDashboard() {
   const [chatHistory, setChatHistory] = useState([]);
   const [pendingApprovals, setPendingApprovals] = useState([]);
   const [approvalNotice, setApprovalNotice] = useState(null);
+  const [importantReasons, setImportantReasons] = useState(() => getImportantReasons());
 
   const loadHRDashboardData = async () => {
     try {
@@ -39,7 +48,14 @@ export default function HRDashboard() {
 
   useEffect(() => {
     loadHRDashboardData();
+    const syncPriority = () => setImportantReasons(getImportantReasons());
+    window.addEventListener('hr-reason-priority-updated', syncPriority);
+    return () => window.removeEventListener('hr-reason-priority-updated', syncPriority);
   }, []);
+
+  const groupedPendingApprovals = groupAndSortByReason(pendingApprovals, importantReasons);
+  const hasImportantPending = groupedPendingApprovals.some((g) => g.isImportant);
+  const hasOtherPending = groupedPendingApprovals.some((g) => !g.isImportant);
 
   const handleApprovalAction = async (id, action) => {
     try {
@@ -223,6 +239,14 @@ export default function HRDashboard() {
         </div>
       </div>
 
+      {/* Statistical Graphs Based on Leave Reasons */}
+      <LeaveReasonCharts
+        data={stats.leave_by_reason || []}
+        titlePrefix="Workforce Leave"
+        loading={loadingStats}
+        importantReasons={importantReasons}
+      />
+
       {/* Pending Leave Approvals Queue right on HR Dashboard */}
       <div style={{ background: 'var(--bg-dark)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-lg)', padding: '1.5rem' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
@@ -249,39 +273,153 @@ export default function HRDashboard() {
             No pending 3+ day leave requests awaiting HR approval.
           </div>
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1rem' }}>
-            {pendingApprovals.map((item) => (
-              <div key={item.id} style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', padding: '1rem 1.15rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
-                  <div>
-                    <div style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--text-main)' }}>{item.title}</div>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{item.impact} • {item.created_at}</div>
-                  </div>
-                  <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '0.2rem 0.55rem', borderRadius: '999px', background: 'rgba(245, 158, 11, 0.15)', color: '#f59e0b' }}>
-                    {item.status}
-                  </span>
-                </div>
-                {item.description && (
-                  <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>{item.description}</p>
-                )}
-                <div style={{ display: 'flex', gap: '0.6rem' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+            {/* HR Reason Priority Chips */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem', padding: '0.75rem 1rem', borderRadius: 'var(--radius-md)', background: 'var(--bg-card)', border: '1px solid var(--border-color)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-main)' }}>
+                  <Star size={14} color="#f59e0b" fill={importantReasons.length > 0 ? '#f59e0b' : 'none'} />
+                  Give Importance to Reason:
+                </span>
+                <select
+                  value=""
+                  onChange={(e) => {
+                    if (e.target.value) setImportantReasons(setTopPriorityReason(e.target.value));
+                  }}
+                  style={{
+                    padding: '0.28rem 0.65rem',
+                    borderRadius: 'var(--radius-md)',
+                    border: '1px solid var(--border-color)',
+                    background: isLight ? '#ffffff' : 'var(--bg-dark)',
+                    color: isLight ? '#0f172a' : 'var(--text-main)',
+                    fontSize: '0.76rem',
+                    fontWeight: 600,
+                    cursor: 'pointer'
+                  }}
+                >
+                  <option value="">Select reason to sort #1...</option>
+                  {groupedPendingApprovals.map((group) => (
+                    <option key={group.reason} value={group.reason}>
+                      {group.reason} ({group.items.length})
+                    </option>
+                  ))}
+                </select>
+                {groupedPendingApprovals.map((group) => (
                   <button
-                    onClick={() => handleApprovalAction(item.id, 'approve')}
-                    style={{ flex: 1, padding: '0.55rem', background: '#10b981', color: '#fff', border: 'none', borderRadius: 'var(--radius-md)', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem' }}
-                    className="hover-lift"
+                    key={group.reason}
+                    onClick={() => setImportantReasons(toggleImportantReason(group.reason))}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      padding: '0.28rem 0.72rem',
+                      borderRadius: '999px',
+                      border: group.isImportant ? '1px solid #f59e0b' : '1px solid var(--border-color)',
+                      background: group.isImportant ? 'rgba(245, 158, 11, 0.16)' : 'transparent',
+                      color: group.isImportant ? '#f59e0b' : 'var(--text-muted)',
+                      fontSize: '0.76rem',
+                      fontWeight: 700,
+                      cursor: 'pointer'
+                    }}
                   >
-                    <CheckCircle2 size={15} /> Approve
+                    <Star size={12} fill={group.isImportant ? '#f59e0b' : 'none'} color={group.isImportant ? '#f59e0b' : 'currentColor'} />
+                    {group.reason} ({group.items.length})
                   </button>
-                  <button
-                    onClick={() => handleApprovalAction(item.id, 'reject')}
-                    style={{ flex: 1, padding: '0.55rem', background: 'transparent', color: '#ef4444', border: '1px solid #ef4444', borderRadius: 'var(--radius-md)', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem' }}
-                    className="hover-lift"
-                  >
-                    <XCircle size={15} /> Reject
-                  </button>
-                </div>
+                ))}
               </div>
-            ))}
+              {importantReasons.length > 0 && (
+                <button
+                  onClick={() => setImportantReasons(clearImportantReasons())}
+                  style={{ background: 'transparent', border: '1px solid var(--border-color)', color: 'var(--text-muted)', borderRadius: 'var(--radius-md)', padding: '0.25rem 0.65rem', fontSize: '0.74rem', fontWeight: 600, cursor: 'pointer' }}
+                >
+                  Clear Priority
+                </button>
+              )}
+            </div>
+
+            {groupedPendingApprovals.map((group, gIdx) => {
+              const showOtherDivider = hasImportantPending && hasOtherPending && !group.isImportant && (gIdx === 0 || groupedPendingApprovals[gIdx - 1].isImportant);
+              return (
+                <div key={group.reason} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                  {showOtherDivider && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                      <div style={{ flex: 1, height: '1px', background: 'var(--border-color)' }} />
+                      <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                        Other Leave Reasons
+                      </span>
+                      <div style={{ flex: 1, height: '1px', background: 'var(--border-color)' }} />
+                    </div>
+                  )}
+
+                  <div style={{
+                    border: group.isImportant ? '1.5px solid rgba(245, 158, 11, 0.45)' : '1px solid var(--border-color)',
+                    background: group.isImportant ? (isLight ? 'rgba(255, 251, 235, 0.7)' : 'rgba(245, 158, 11, 0.06)') : 'transparent',
+                    borderRadius: 'var(--radius-md)',
+                    padding: '1rem',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.85rem'
+                  }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                        <Tag size={15} color={group.isImportant ? '#f59e0b' : 'var(--primary-color)'} />
+                        <span style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--text-main)' }}>{group.reason}</span>
+                        <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '0.15rem 0.55rem', borderRadius: '999px', background: group.isImportant ? 'rgba(245, 158, 11, 0.18)' : 'rgba(99, 102, 241, 0.14)', color: group.isImportant ? '#f59e0b' : 'var(--primary-color)' }}>
+                          {group.items.length} Pending
+                        </span>
+                        {group.isImportant && (
+                          <span style={{ fontSize: '0.7rem', fontWeight: 700, padding: '0.15rem 0.55rem', borderRadius: '999px', background: '#f59e0b', color: '#fff' }}>
+                            ★ Priority #{group.priorityRank}
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        onClick={() => setImportantReasons(toggleImportantReason(group.reason))}
+                        style={{ background: 'transparent', border: '1px solid var(--border-color)', color: group.isImportant ? '#f59e0b' : 'var(--text-muted)', borderRadius: 'var(--radius-md)', padding: '0.28rem 0.65rem', fontSize: '0.74rem', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
+                      >
+                        <Star size={12} fill={group.isImportant ? '#f59e0b' : 'none'} color={group.isImportant ? '#f59e0b' : 'currentColor'} />
+                        {group.isImportant ? 'Unpin' : 'Mark Important'}
+                      </button>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1rem' }}>
+                      {group.items.map((item) => (
+                        <div key={item.id} style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', padding: '1rem 1.15rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
+                            <div>
+                              <div style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--text-main)' }}>{item.title}</div>
+                              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{item.impact} • {item.created_at}</div>
+                            </div>
+                            <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '0.2rem 0.55rem', borderRadius: '999px', background: 'rgba(245, 158, 11, 0.15)', color: '#f59e0b' }}>
+                              {item.status}
+                            </span>
+                          </div>
+                          {item.description && (
+                            <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>{item.description}</p>
+                          )}
+                          <div style={{ display: 'flex', gap: '0.6rem' }}>
+                            <button
+                              onClick={() => handleApprovalAction(item.id, 'approve')}
+                              style={{ flex: 1, padding: '0.55rem', background: '#10b981', color: '#fff', border: 'none', borderRadius: 'var(--radius-md)', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem' }}
+                              className="hover-lift"
+                            >
+                              <CheckCircle2 size={15} /> Approve
+                            </button>
+                            <button
+                              onClick={() => handleApprovalAction(item.id, 'reject')}
+                              style={{ flex: 1, padding: '0.55rem', background: 'transparent', color: '#ef4444', border: '1px solid #ef4444', borderRadius: 'var(--radius-md)', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem' }}
+                              className="hover-lift"
+                            >
+                              <XCircle size={15} /> Reject
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

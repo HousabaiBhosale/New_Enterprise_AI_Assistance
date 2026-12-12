@@ -8,8 +8,7 @@ from langchain_groq import ChatGroq
 from database import SessionLocal
 import models
 from audit import log_audit
-from qdrant_client.http.models import Filter, FieldCondition, MatchValue
-from vector_store import get_qdrant_client, get_embedding_vector
+from vector_store import get_qdrant_client, get_embedding_vector, Filter, FieldCondition, MatchValue
 from .state import AgentState
 from .tools.reporting import generate_pdf_report, REPORTS_DIR, ensure_reports_dir
 from langgraph.prebuilt import create_react_agent

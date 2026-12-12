@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { hrService } from '../services/hrService';
 import { useTheme } from '../context/ThemeContext';
+import LeaveReasonCharts, { groupLeavesByReason } from '../components/dashboard/LeaveReasonCharts';
 
 export default function MyLeaves() {
   const { isLight } = useTheme();
@@ -369,6 +370,13 @@ export default function MyLeaves() {
         ))}
       </div>
 
+      {/* Statistical Graphs Based on Leave Reasons */}
+      <LeaveReasonCharts
+        data={groupLeavesByReason(leaves)}
+        titlePrefix="My Applied Leaves"
+        loading={loading}
+      />
+
       {/* Filter Tabs */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
         <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
@@ -449,12 +457,19 @@ export default function MyLeaves() {
                     return (
                       <tr key={leave.id} style={{ borderBottom: cardBorder }}>
                         <td style={{ padding: '1rem 1.25rem', fontWeight: 700, color: isLight ? '#0f172a' : 'var(--text-main)' }}>
-                          Leave #{leave.id}
-                          {leave.employee_id ? (
-                            <span style={{ marginLeft: '0.5rem', fontSize: '0.72rem', fontWeight: 600, color: isLight ? '#64748b' : 'var(--text-muted)' }}>
-                              (Emp #{leave.employee_id})
-                            </span>
-                          ) : null}
+                          <div>
+                            Leave #{leave.id}
+                            {leave.employee_id ? (
+                              <span style={{ marginLeft: '0.5rem', fontSize: '0.72rem', fontWeight: 600, color: isLight ? '#64748b' : 'var(--text-muted)' }}>
+                                (Emp #{leave.employee_id})
+                              </span>
+                            ) : null}
+                          </div>
+                          {leave.applied_at && (
+                            <div style={{ fontSize: '0.73rem', fontWeight: 500, color: isLight ? '#64748b' : 'var(--text-muted)', marginTop: '0.2rem' }}>
+                              Applied: {leave.applied_at}
+                            </div>
+                          )}
                         </td>
                         <td style={{ padding: '1rem 1.25rem', fontWeight: 600, color: isLight ? '#334155' : 'var(--text-main)' }}>
                           {leave.days} {leave.days === 1 ? 'Day' : 'Days'}
@@ -485,7 +500,12 @@ export default function MyLeaves() {
                         </td>
                         <td style={{ padding: '1rem 1.25rem', fontSize: '0.82rem', color: isLight ? '#64748b' : 'var(--text-muted)' }}>
                           {leave.reviewer_name ? (
-                            <span>Reviewed by <strong>{leave.reviewer_name}</strong></span>
+                            <div>
+                              <div>Reviewed by <strong>{leave.reviewer_name}</strong></div>
+                              {leave.reviewed_at && (
+                                <div style={{ fontSize: '0.73rem', marginTop: '0.15rem' }}>{leave.reviewed_at}</div>
+                              )}
+                            </div>
                           ) : isPendingStatus(leave.status) ? (
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
                               <Lock size={12} /> Awaiting HR Manager

@@ -2,7 +2,7 @@ import os
 import re
 import shutil
 import threading
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional, List
 from dotenv import load_dotenv
 load_dotenv()
@@ -23,8 +23,7 @@ from auth import (
     get_current_user_optional
 )
 from audit import log_audit
-from vector_store import init_qdrant, ingest_document_text, get_qdrant_client, get_embedding_vector
-from qdrant_client.http.models import Filter, FieldCondition, MatchValue
+from vector_store import init_qdrant, ingest_document_text, get_qdrant_client, get_embedding_vector, Filter, FieldCondition, MatchValue
 from agents.coordinator import process_query_with_details, process_query
 from agents.tools.reporting import create_domain_report, REPORTS_DIR, ensure_reports_dir
 
@@ -296,6 +295,15 @@ def _sync_hr_leave_approval(db: Session, approval: models.ApprovalRequest, appro
     leave_req.status = "Approved"
 
 
+def _format_local_dt(dt: Optional[datetime], fmt: str = "%b %d, %Y %I:%M %p") -> str:
+    """Convert stored naive UTC (or aware) datetime into the server's local timezone for display."""
+    if not dt:
+        return "N/A"
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone().strftime(fmt)
+
+
 _hr_sync_lock = threading.Lock()
 
 
@@ -424,21 +432,30 @@ def get_approvals(
     if role != "admin":
         query = query.filter(models.ApprovalRequest.category == APPROVAL_CATEGORY_BY_ROLE[role])
     approvals = query.order_by(models.ApprovalRequest.created_at.desc()).all()
-    return [
-        {
+    results = []
+    for a in approvals:
+        if (a.category or "").lower() == "hr":
+            desc = a.description or ""
+            m_reason = re.search(r"Reason:\s*([^.]+)", desc, re.IGNORECASE)
+            raw_reason = m_reason.group(1).strip() if m_reason else f"{a.title or ''} {desc}"
+            reason_label = _normalize_leave_reason(raw_reason)
+        else:
+            reason_label = a.category or "General"
+        results.append({
             "id": a.id,
             "title": a.title,
             "description": a.description,
             "category": a.category,
+            "reason": reason_label,
             "agent": a.requested_by_agent,
             "impact": a.impact,
             "conf": a.confidence,
             "status": a.status,
-            "created_at": a.created_at.strftime("%b %d, %Y %H:%M") if a.created_at else "N/A",
+            "created_at": _format_local_dt(a.created_at),
+            "reviewed_at": _format_local_dt(a.reviewed_at) if a.reviewed_at else None,
             "reviewer": a.reviewer_name
-        }
-        for a in approvals
-    ]
+        })
+    return results
 
 
 @app.post("/api/approvals/{approval_id}/action")
@@ -917,7 +934,7 @@ def get_audit_logs(db: Session = Depends(get_db)):
     return [
         {
             "id": l.id,
-            "timestamp": l.timestamp.strftime("%Y-%m-%d %H:%M:%S") if l.timestamp else "N/A",
+            "timestamp": _format_local_dt(l.timestamp, "%Y-%m-%d %I:%M:%S %p"),
             "user": l.user_name,
             "action": l.action,
             "resource": l.resource,
@@ -970,17 +987,61 @@ def get_permissions():
 # -------------------------------------------------------------
 # Departmental Statistics Endpoints
 # -------------------------------------------------------------
+def _normalize_leave_reason(raw_reason: Optional[str]) -> str:
+    txt = (raw_reason or "").strip().lower()
+    if not txt:
+        return "Other"
+    if any(k in txt for k in ("sick", "medical", "fever", "doctor", "hospital", "illness", "health", "surgical", "surgery")):
+        return "Medical / Sick"
+    if any(k in txt for k in ("vacation", "family", "holiday", "trip", "travel", "marriage", "wedding")):
+        return "Vacation / Family"
+    if any(k in txt for k in ("conference", "training", "study", "exam", "workshop")):
+        return "Conference / Study"
+    if any(k in txt for k in ("personal", "casual", "emergency", "rest", "burnout")):
+        return "Personal / Casual"
+    if any(k in txt for k in ("maternity", "paternity", "parental")):
+        return "Parental Leave"
+    if "bereavement" in txt or "compassionate" in txt:
+        return "Bereavement"
+    return raw_reason.strip().title()
+
+
 @app.get("/api/hr/stats")
 def get_hr_stats(db: Session = Depends(get_db)):
     _sync_hr_leave_requests_and_approvals(db)
     active_employees = db.query(models.Employee).filter(models.Employee.is_active == True).count()
-    pending_leaves = db.query(models.LeaveRequest).filter(
-        models.LeaveRequest.status.in_(["Pending", "Pending Approval"])
-    ).count()
+    all_leaves = db.query(models.LeaveRequest).all()
+    pending_leaves = sum(1 for l in all_leaves if l.status in ("Pending", "Pending Approval"))
+
+    reason_map = {}
+    for l in all_leaves:
+        label = _normalize_leave_reason(l.reason)
+        days = max(1, (l.end_date - l.start_date).days) if (l.start_date and l.end_date) else 1
+        bucket = reason_map.setdefault(label, {
+            "reason": label,
+            "count": 0,
+            "total_days": 0,
+            "approved": 0,
+            "pending": 0,
+            "rejected": 0,
+        })
+        bucket["count"] += 1
+        bucket["total_days"] += days
+        st = (l.status or "").lower()
+        if st == "approved":
+            bucket["approved"] += 1
+        elif st == "rejected":
+            bucket["rejected"] += 1
+        else:
+            bucket["pending"] += 1
+
+    leave_by_reason = sorted(reason_map.values(), key=lambda x: (-x["count"], -x["total_days"]))
     return {
         "active_employees": active_employees,
         "pending_leaves": pending_leaves,
-        "compliance_issues": 0
+        "compliance_issues": 0,
+        "total_leave_requests": len(all_leaves),
+        "leave_by_reason": leave_by_reason,
     }
 
 
@@ -1060,17 +1121,30 @@ def get_my_leaves(
         .all()
     )
 
-    # Match LeaveRequest #<id> in ApprovalRequest descriptions for reviewer metadata
+    # Match LeaveRequest #<id> in ApprovalRequest descriptions and AuditLog for applied/reviewed timestamps
     approval_by_req_id = {}
     for a in hr_approvals:
         m = re.search(r"Leave Request #(\d+)", a.description or "")
         if m:
             approval_by_req_id[int(m.group(1))] = a
 
+    applied_time_by_req_id = {}
+    leave_audits = (
+        db.query(models.AuditLog)
+        .filter(models.AuditLog.action.in_(["EMPLOYEE_LEAVE_SUBMITTED", "LEAVE_AUTO_APPROVED", "LEAVE_APPROVAL_TRIGGERED"]))
+        .order_by(models.AuditLog.id.asc())
+        .all()
+    )
+    for row in leave_audits:
+        m = re.search(r"(?:Leave )?Request #(\d+)", row.details or "")
+        if m and int(m.group(1)) not in applied_time_by_req_id and row.timestamp:
+            applied_time_by_req_id[int(m.group(1))] = row.timestamp
+
     records = []
     for req in leave_reqs:
         days = max(1, (req.end_date - req.start_date).days) if (req.start_date and req.end_date) else 1
         linked_approval = approval_by_req_id.get(req.id)
+        applied_dt = applied_time_by_req_id.get(req.id) or (linked_approval.created_at if linked_approval else None)
         records.append({
             "id": req.id,
             "employee_id": req.employee_id,
@@ -1079,9 +1153,10 @@ def get_my_leaves(
             "days": days,
             "reason": req.reason,
             "status": req.status,
+            "applied_at": _format_local_dt(applied_dt) if applied_dt else None,
             "approval_id": linked_approval.id if linked_approval else None,
             "reviewer_name": linked_approval.reviewer_name if linked_approval else None,
-            "reviewed_at": linked_approval.reviewed_at.strftime("%b %d, %Y %H:%M") if (linked_approval and linked_approval.reviewed_at) else None
+            "reviewed_at": _format_local_dt(linked_approval.reviewed_at) if (linked_approval and linked_approval.reviewed_at) else None
         })
 
     return {
